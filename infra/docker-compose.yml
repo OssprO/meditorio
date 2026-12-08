@@ -1,0 +1,94 @@
+# Production (docs/adr/0002-despliegue.md; step by step in docs/DESPLIEGUE.md).
+# Lives on the VPS in /opt/meditorio next to its .env (from infra/env.production.example);
+# the Deploy workflow copies it there. Only `web` is published, and only on 127.0.0.1: the
+# VPS's nginx is the one facing the internet.
+# The project name keeps it apart from the other apps on the VPS: `up --remove-orphans`
+# only ever touches containers of this project.
+name: meditorio
+
+x-logging: &logging # Docker keeps logs forever by default; this caps them at 30 MB per service.
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+x-api-image: &api-image ${MEDITORIO_IMAGE:-ghcr.io/osspro/meditorio}-api:${MEDITORIO_TAG:?set MEDITORIO_TAG in .env}
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: meditorio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: meditorio
+    volumes:
+      # Postgres 18 images keep data under a versioned subfolder of this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U meditorio -d meditorio']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  # Applies pending migrations, then exits; the API starts only after it succeeds.
+  migrate:
+    image: *api-image
+    command: ['node_modules/.bin/prisma', 'migrate', 'deploy']
+    environment:
+      DATABASE_URL: postgresql://meditorio:${POSTGRES_PASSWORD}@db:5432/meditorio
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+    logging: *logging
+
+  api:
+    image: *api-image
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://meditorio:${POSTGRES_PASSWORD}@db:5432/meditorio
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      # Both proxies (the VPS's nginx and the web container) reach the API from private
+      # addresses; the client's IP is the last public one they forward.
+      TRUST_PROXY: loopback, uniquelocal
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  web:
+    image: ${MEDITORIO_IMAGE:-ghcr.io/osspro/meditorio}-web:${MEDITORIO_TAG}
+    restart: unless-stopped
+    ports:
+      # 8063 is DepAdmin's. Check that this one is free on the VPS: ss -ltnp | grep 8064
+      - '127.0.0.1:${WEB_PORT:-8064}:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *logging
+
+  # Backups (backup.sh): restic encrypts them before they leave the dump, in a repository on
+  # the VPS and its copy in Backblaze B2. It runs only when a script calls it
+  # (docker compose run), never with `up`.
+  restic:
+    image: restic/restic:0.20.0
+    profiles: [tools]
+    environment:
+      RESTIC_REPOSITORY: /backups/restic
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      # The source when copying to B2 is the repository on the VPS: same password.
+      RESTIC_FROM_PASSWORD: ${RESTIC_PASSWORD:-}
+      RESTIC_CACHE_DIR: /backups/.cache
+      # B2's S3-compatible keys, which restic recommends over its native B2 backend.
+      AWS_ACCESS_KEY_ID: ${B2_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${B2_APPLICATION_KEY:-}
+    volumes:
+      - ${BACKUP_DIR:-/var/backups/meditorio}:/backups
+    logging: *logging
+
+volumes:
+  db-data:

@@ -1,0 +1,16 @@
+# Only what the images build from (Dockerfile): the workspace's sources and lockfile.
+**/node_modules
+**/dist
+**/coverage
+**/.angular
+**/.env
+**/.env.*
+**/*.tsbuildinfo
+apps/api/src/platform/prisma/generated
+.git
+.github
+.husky
+docs
+infra/*.sh
+infra/*.yml
+docker-compose.yml

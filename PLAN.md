@@ -1,0 +1,240 @@
+# PLAN.md — Plan de trabajo Meditorio MVP v1
+
+> Basado en `SPEC.md` y en las decisiones tomadas con el dueño del producto el 2026-12-08.
+> Este documento es la fuente de verdad cuando difiere del SPEC (ver §2, «Desviaciones del SPEC»).
+
+---
+
+## 0. Decisiones del producto (respondidas)
+
+| Tema                       | Decisión                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Notificación ignorada      | Aviso inicial + **hasta 3 recordatorios cada 10 min**. Después la toma queda «vencida» en la app. Se marca automáticamente como `MISSED` cuando vence la siguiente toma del mismo medicamento, o a las 12 h como máximo.                |
+| Edición de tratamientos    | **Sí en v1**: `PATCH /api/treatments/:id`. Solo se regeneran las tomas futuras `PENDING`; las tomadas, omitidas y pasadas se conservan.                                                                                                 |
+| Registro                   | **Abierto** a cualquiera (email + contraseña).                                                                                                                                                                                          |
+| VPS                        | **Nginx en el host + certbot**. El stack Docker expone un solo puerto en `127.0.0.1` y el Nginx del host hace de proxy con TLS.                                                                                                         |
+| Botones de la notificación | **Tomada + Posponer 10 min** (Chrome Android admite como máximo 2). «Omitir» se hace desde la app: tocar la notificación abre la toma.                                                                                                  |
+| UI                         | **Tailwind CSS** con componentes propios, mobile-first.                                                                                                                                                                                 |
+| Sesión                     | **Access token corto (15 min) + refresh token rotativo** en cookie `httpOnly` (30 días). Sin recuperación de contraseña en v1.                                                                                                          |
+| Despliegue                 | **La misma filosofía que DepAdmin** (mismo VPS): GitHub Actions → **GHCR** → `deploy.sh <versión>` por SSH, con respaldo previo y vuelta atrás automática; versiones semánticas y GitHub Releases. Ramas `feat/*` → `develop` → `main`. |
+| Marca                      | Genero un logo/icono y una paleta sencillos (reemplazables después).                                                                                                                                                                    |
+
+## 1. Versiones objetivo (verificadas con `npm view`, dic-2026)
+
+| Pieza      | Versión                                                      | Nota                                                                                                                      |
+| ---------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Node       | 24 LTS (imágenes Docker)                                     | Local hay v26; las imágenes usarán LTS.                                                                                   |
+| Monorepo   | pnpm 11 workspaces, **sin Nx**                               | Como DepAdmin (`docs/adr/0001-monorepo-pnpm.md`). El SPEC lo permite.                                                     |
+| Angular    | 22.3.x                                                       | Standalone, Signals, zoneless, `@angular/service-worker`.                                                                 |
+| NestJS     | 12.6.x                                                       |                                                                                                                           |
+| Prisma     | **7.10.x estable**                                           | `latest` en npm apunta a 8.0.0-rc: **no** usar RC. Prisma 7 usa `prisma.config.ts` + driver adapter `@prisma/adapter-pg`. |
+| PostgreSQL | **18**                                                       | Igual que DepAdmin en el mismo VPS; el SPEC decía 16 (ADR-0002).                                                          |
+| web-push   | 4.0.x                                                        |                                                                                                                           |
+| Luxon      | 3.7.x                                                        | Cálculo de horas con zona horaria (DST-safe).                                                                             |
+| Tailwind   | 4.x                                                          |                                                                                                                           |
+| Hash       | argon2                                                       |                                                                                                                           |
+| Tests      | Vitest en todo el monorepo; Testcontainers para integración  |                                                                                                                           |
+| Validación | **zod**, con esquemas compartidos en `libs/shared/contracts` | En lugar de class-validator: sin decoradores en el bundle del navegador (ADR-0001).                                       |
+
+---
+
+## 2. Decisiones técnicas y desviaciones del SPEC
+
+1. **Acciones de la notificación con la app cerrada.** `swPush.notificationClicks` solo funciona con una ventana abierta. Con la app cerrada solo corre `data.onActionClick` del service worker de Angular. Verificado en `ngsw-worker.js` v22.3.2: la operación `sendRequest` hace `fetch(url)`, es decir, un **GET sin cabeceras ni JWT**. Por eso:
+   - Cada acción lleva una URL firmada: `GET /api/doses/:id/actions/:action?t=<token>`.
+   - `token` = JWT firmado con un secreto propio (`ACTION_TOKEN_SECRET`), con claims `{doseId, action, userId, ver}`. `ver` es el `effectiveAt` vigente, así que los tokens viejos se rechazan después de un snooze. Caduca a las 24 h.
+   - Las operaciones son idempotentes: «tomar» una toma ya tomada no hace nada.
+   - `default` → `navigateLastFocusedOrOpen` a `/today?doseId=…`, donde se muestran los 3 botones.
+   - Si la app está abierta, además se escucha `swPush.notificationClicks` para refrescar el estado.
+2. **`timestamptz` real.** Prisma mapea `DateTime` a `timestamp(3)` sin zona horaria, así que todos los `DateTime` llevan `@db.Timestamptz(3)`.
+3. **Recordatorios y despacho.** El SPEC usa `lastNotifiedAt < effectiveAt`, que solo permite un aviso. Se añaden campos a `DoseEvent`:
+   - `nextNotifyAt timestamptz?`: cuándo toca el siguiente aviso. Se indexa `(status, nextNotifyAt)`.
+   - `reminderCount int`: se reinicia a 0 en cada snooze.
+   - Al crear una toma, `nextNotifyAt = scheduledAt`. Después de cada envío, `nextNotifyAt = now + 10 min` si `reminderCount < 3`, o `null` en caso contrario.
+   - Snooze: `effectiveAt = nextNotifyAt = now + 10 min`, `reminderCount = 0`, `snoozeCount += 1`.
+4. **Despacho atómico.** El cron (`0 * * * * *`, segundo 0) reclama las tomas con un solo `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING …` y actualiza `lastNotifiedAt`, `notifiedCount` y `nextNotifyAt` en la misma sentencia. Además:
+   - Un guardia evita ejecuciones solapadas.
+   - **Recuperación tras caída**: si `nextNotifyAt` lleva más de 15 min de retraso, no se envía la ráfaga de avisos atrasados. Se manda **un único aviso tardío** («Toma atrasada…»), siempre que la toma no haya pasado aún a `MISSED`, y se continúa con los recordatorios normales a partir de `now`. Así ninguna toma queda sin notificar, y tampoco llegan avisos duplicados ni viejos.
+   - Opciones de `web-push`: `urgency: 'high'` (para atravesar Doze), `TTL: 600` y `topic` = id de la toma sin guiones (colapsa duplicados).
+   - Si la respuesta es `404` o `410`, se borra la suscripción.
+5. **Nuevo estado `MISSED`** en `DoseStatus`. Distingue «omitida por el usuario» (`SKIPPED`) de «no resuelta» (auto). El job de mantenimiento la asigna según la regla de §0.
+6. **Fin de tratamiento.** El job de mantenimiento marca `COMPLETED` cuando todas sus tomas están resueltas (`TAKEN`, `SKIPPED` o `MISSED`). Progreso = `TAKEN / total` (se muestran también omitidas y perdidas).
+7. **Semántica de horarios** (lógica pura en Luxon, con zona = `user.timezone`):
+   - `INTERVAL`: horas absolutas. Toma _i_ = `firstDoseAt + i·intervalHours` para `i ∈ [0, floor(durationDays·24 / intervalHours))`.
+   - `FIXED_TIMES`: horas de reloj **locales** en la zona del usuario. Se generan todas las ocurrencias en la ventana `[firstDoseAt, firstDoseAt + durationDays días locales)`. `firstDoseAt` es el límite inferior, no necesariamente una toma: si no coincide con una hora fija, la primera toma es la siguiente hora fija. Resultado: `durationDays × fixedTimes.length` tomas.
+   - Horas que no existen por DST se mueven a la siguiente hora válida, y las ambiguas toman la primera ocurrencia. Hay tests con `America/New_York` y `Europe/Madrid` (México ya no tiene horario de verano).
+   - `endAt` = máximo `scheduledAt` de todas las tomas.
+8. **Contradicciones del texto del SPEC.** El modelo Prisma manda: se usa `resolvedAt`, no `takenAt`/`skippedAt`/`snoozedUntil`; el snooze se expresa con `effectiveAt`. Login devuelve `{ accessToken, user }` más la cookie de refresh. `GET /api/treatments?status=` acepta también `CANCELLED`.
+9. **Librerías compartidas sin decoradores**, para no meter `class-validator` ni `reflect-metadata` en el bundle de Angular:
+   - `libs/shared/contracts`: enums, **esquemas zod** de cada petición (los valida la API con un pipe y los reutilizan los formularios de la PWA), tipos inferidos, constantes (snooze = 10 min, recordatorios = 3, etc.) y payload de push.
+   - `libs/shared/schedule-engine`: motor puro de generación de tomas (Luxon). **Lo usan la API (fuente de verdad) y el frontend** (vista previa instantánea del cronograma en el formulario).
+10. **Endpoints añadidos** al contrato del SPEC:
+    - `POST /api/auth/refresh` y `POST /api/auth/logout`.
+    - `PATCH /api/users/me`: nombre y zona horaria.
+    - `PATCH /api/treatments/:id`: edición.
+    - `GET /api/doses/:id/actions/:action?t=`: acciones desde la notificación.
+    - `GET /api/health`.
+11. **Primer plano.** La app abierta refresca `/doses/today` al recibir `swPush.messages`, al volver a primer plano (`visibilitychange`) y cada 60 s. Si hay una toma vencida, muestra un modal con los 3 botones, `navigator.vibrate([300,150,300])` y un tono corto (solo si ya hubo interacción del usuario).
+12. **Topología de producción.** El contenedor `web` (Nginx) sirve el build de Angular, aplica `Cache-Control: no-cache` a `ngsw.json`, `ngsw-worker.js`, `index.html` y `manifest.webmanifest`, y hace proxy de `/api/*` a `api:3000`. Solo `web` publica puerto, en `127.0.0.1:8080`. El Nginx del host termina TLS (certbot) y hace proxy a ese puerto. `db` y `api` quedan en una red interna.
+13. **Migraciones.** Un servicio one-shot `migrate` (`prisma migrate deploy`) corre antes de `api` mediante `depends_on: condition: service_completed_successfully`.
+14. **Solo Android/Chrome** es objetivo de v1. iOS Safari soporta Web Push con limitaciones y no se valida.
+
+### Modelo de datos: cambios sobre el SPEC
+
+- `@db.Timestamptz(3)` en todos los `DateTime`.
+- `DoseStatus` + `MISSED`.
+- `DoseEvent` + `nextNotifyAt DateTime? @db.Timestamptz(3)`, `reminderCount Int @default(0)` e índice `@@index([status, nextNotifyAt])`.
+- `RefreshToken` (id, userId, tokenHash, familyId, expiresAt, revokedAt, createdAt): rotación y detección de reutilización.
+- `Medication` + `endedAt DateTime? @db.Timestamptz(3)`: se marca al quitarlo en una edición, para conservar su historial, porque `onDelete: Cascade` borraría sus tomas.
+- `Treatment` conserva `patientUserId` y `createdByUserId` (preparado para v2).
+
+---
+
+## 3. Hitos
+
+Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una demo verificable.
+**Riesgo principal:** el push con la app cerrada en Android. Por eso se valida **en el dominio real al final del Hito 3**, no en el 5.
+
+### Prerrequisitos
+
+- [x] Repositorio en GitHub: `OssprO/meditorio` (público).
+- [x] DNS: `meditorio.osspro.site` → VPS.
+- [x] VPS: Docker, nginx, certbot y el usuario `deploy` (ya los usa DepAdmin).
+- [ ] VPS: `/opt/meditorio`, `.env`, virtual host y certificado (`docs/DESPLIEGUE.md` §1–4).
+- [ ] GitHub: secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` y `DEPLOY_KNOWN_HOSTS`, variable `APP_URL` y entorno `production` (`docs/DESPLIEGUE.md` §5).
+- [x] Un teléfono Android con Chrome.
+
+### Hito 1 — Monorepo, Docker, esquema y CI/CD ✅ (rama `feat/hito-1`)
+
+- pnpm workspaces: `apps/web` (Angular 22 + Tailwind 4, zoneless), `apps/api` (Nest 12, ESM), `libs/shared/contracts`, `libs/shared/schedule-engine` y `tools/release` (copiado de DepAdmin).
+- ESLint (typescript-eslint + angular-eslint, con OnPush y signals obligatorios), Prettier, TypeScript estricto, husky, commitlint y lint-staged.
+- Prisma 7.10: `prisma.config.ts`, esquema completo (con los cambios de §2) y migración `init`. Cliente ESM, como DepAdmin: el spike de CommonJS ya no aplica.
+- API base:
+  - configuración validada con zod;
+  - filtro global con Problem Details (RFC 9457);
+  - prefijo `/api`, Helmet, sin CORS (mismo origen);
+  - `TRUST_PROXY`;
+  - logs pino sin query string ni credenciales;
+  - `GET /api/health` y `/api/health/ready`.
+- Docker:
+  - `Dockerfile` con targets `api` y `web`;
+  - `infra/web/default.conf`: cabeceras del SW, CSP y caché inmutable de los archivos con hash;
+  - `docker-compose.yml` en la raíz (stack local);
+  - `infra/docker-compose.yml` (producción) y `infra/docker-compose.dev.yml` (Postgres en `:5435`).
+- `infra/deploy.sh` y `infra/backup.sh` adaptados de DepAdmin con nombres propios; virtual host en `infra/nginx/`.
+- GitHub Actions: `ci.yml` (formato, lint, tipos, unit, integración, build, auditoría e imágenes) y `deploy.yml` (versión, GHCR, SSH y Release). Más Dependabot hacia `develop`.
+- Documentación: `docs/DESPLIEGUE.md` y los ADR 0001–0003.
+- **Demo:** `docker compose up -d --build` levanta todo en `http://localhost:8064`; la PWA muestra la versión que reporta `/api/health`.
+- **Cierra:** criterio 6 (stack con un solo comando).
+
+### Hito 2 — Autenticación + motor de cronogramas (≈2–3 días)
+
+- `AuthModule`/`UsersModule`:
+  - register (con zona horaria), login, refresh (rotación + detección de reutilización), logout, `me`, `PATCH /users/me`.
+  - argon2, `JwtAuthGuard` global con `@Public()`, decorador `@CurrentUser()` y throttling en login/registro.
+- `ScheduleGeneratorService`: envoltorio Nest delgado sobre `libs/shared/schedule-engine`. Funciones puras:
+  - `generateDoses(medication, timezone): Date[]`
+  - `computeEndAt(...)`
+  - `diffForEdit(existingDoses, newPlan, now)`: qué tomas futuras borrar, conservar o crear. **Nunca se borra el historial.** Si se quita un medicamento o se acorta `durationDays`, la fila de `Medication` se conserva (con `endedAt` si se quitó) y solo se eliminan sus tomas futuras `PENDING`/`SNOOZED`. Un medicamento se borra físicamente solo si no tiene ninguna toma resuelta.
+- **Tests exhaustivos del motor**:
+  - Intervalo: 6/8/12/24 h y no divisores (5 h, 7 h) → `floor`.
+  - Horas fijas: primer día parcial, `firstDoseAt` igual a una hora fija, horas desordenadas o duplicadas, cruce de medianoche (23:00 y 00:30).
+  - DST hacia adelante y hacia atrás (NY, Madrid) y `America/Mexico_City`.
+  - `endAt` con varios medicamentos.
+  - Inmutabilidad: snooze o toma tardía no alteran el `scheduledAt` de las demás.
+  - Escenario de 5 medicamentos mixtos con conteo exacto.
+  - Cobertura ≥ 95 % en el motor.
+- **Cierra (lógica):** criterio 1.
+
+### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real (≈3–4 días)
+
+- `TreatmentsModule`: `POST`, `GET` (con filtro), `GET :id` (progreso), `PATCH :id` (edición con regeneración en una transacción), `PATCH :id/cancel` (futuras `PENDING`/`SNOOZED` → `SKIPPED`).
+- `DosesModule`:
+  - `GET /doses/today`: día local del usuario; agrupa en `DUE_NOW`, `UPCOMING` y `COMPLETED`; incluye vencidas no resueltas de las últimas 12 h.
+  - `take`, `snooze` y `skip` con transición de estados validada (máquina de estados pura y testeada).
+  - Endpoint de acciones firmadas.
+- Pasar `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` y `ACTION_TOKEN_SECRET` al servicio `api` en `infra/docker-compose.yml` y validarlas en `env.ts` (ya están en el `.env` del VPS).
+- `NotificationsModule`: VAPID (`vapid-public-key`), suscripciones (`POST`/`DELETE`, upsert por `endpoint`), `test` y `PushSenderService` (con `web-push`; borra en 404/410).
+- `DoseSchedulerService`:
+  - Cron por minuto: claim atómico, recordatorios y ventana de recuperación.
+  - Job de mantenimiento (cada 5 min): `MISSED` y `COMPLETED`.
+  - Tests unitarios (reloj inyectable, sender simulado) + **test de integración contra Postgres real** para el claim concurrente.
+- Script `npm run vapid:generate`.
+- **Push-lab mínimo en `apps/web`**: SW activo, manifest, botón «Activar avisos» y «Probar notificación».
+- **Despliegue real** a `meditorio.osspro.site` (Nginx del host + certbot + pipeline). En el teléfono:
+  - registrar `Notification.maxActions` (confirmar el límite de 2 botones),
+  - instalar la PWA,
+  - recibir el push de prueba **con la app cerrada**,
+  - comprobar que «Tomada» y «Posponer» funcionan desde la notificación.
+- **Cierra:** criterios 2, 3 y 5 (backend); la parte backend del 4.
+
+### Hito 4 — Frontend PWA completo (≈5–7 días)
+
+- Infraestructura:
+  - App zoneless; `provideServiceWorker`.
+  - `ngsw-config.json`: app shell prefetch, assets lazy. `/api` **no aparece en `dataGroups`**, así que esas peticiones van directo a la red y no se guardan datos de salud en Cache Storage.
+  - Manifest e iconos generados: 192, 512, maskable y `badge-72` monocromo.
+  - Paleta y tipografía en Tailwind.
+- Capa de datos:
+  - `AuthStore` (signals) y un interceptor que adjunta el access token y reintenta tras `refresh` (con cola para refresh concurrente).
+  - Guards de ruta.
+  - Servicios HTTP tipados con `libs/shared/contracts`.
+- `PushNotificationService` (`SwPush`): estado del permiso, suscribir/desuscribir, prueba y manejo de `notificationClicks`/`messages`.
+- Vistas:
+  1. **Login / Registro**: detecta `Intl…timeZone`.
+  2. **Hoy**:
+     - banner del estado de avisos;
+     - tarjetas de vencidas y pendientes con Tomada, +10 min y Omitir (actualización optimista);
+     - línea de tiempo del día;
+     - modal de alerta en primer plano (vibración y tono);
+     - `?doseId=` resalta o abre la toma.
+  3. **Nuevo / Editar tratamiento**: wizard en 2 pasos.
+     - Lista dinámica de N medicamentos: Signal Forms si son estables en v22; si no, Reactive Forms `FormArray` + `toSignal`.
+     - Modo «Cada X horas» o «Horas específicas» (chips de horas).
+     - **Vista previa del cronograma** calculada con `schedule-engine` en vivo, junto con la fecha de fin.
+  4. **Mis tratamientos**: activos y pasados, barra de progreso, detalle, cancelar y editar.
+  5. **Perfil**: zona horaria, dispositivos con avisos activos y cerrar sesión (desuscribe).
+- Accesibilidad: botones ≥ 48 px, contraste AA, `aria-live` en alertas. Estados vacíos, de carga y de error en español.
+- Tests:
+  - unitarios de stores y servicios;
+  - de componentes en el wizard y en Hoy;
+  - **Playwright E2E**: registro → crear tratamiento mixto → ver Hoy → tomar/posponer.
+- **Cierra:** criterio 4 completo; experiencia completa de los criterios 1 y 5.
+
+### Hito 5 — Producción, verificación en Android y checklist (≈1–2 días)
+
+- Endurecimiento:
+  - el `?t=` de las URLs de acciones no se escribe en los access logs (formato de log sin query string en ambos Nginx);
+  - cabeceras de seguridad (CSP compatible con el SW), gzip/brotli y caché inmutable de assets con hash;
+  - límites de tamaño de body;
+  - logs estructurados (pino);
+  - backup diario de Postgres (`pg_dump` con cron en el host o un contenedor) con retención.
+- Lighthouse PWA/performance en móvil; prueba de actualización del SW (nueva versión → aviso «Actualizar»).
+- **Prueba de aceptación en Android**, con resultados registrados en `docs/acceptance.md`:
+  - [ ] 1. Tratamiento con 5 medicamentos mixtos: conteo exacto de tomas y `endAt` correcto.
+  - [ ] 2. PWA instalada, suscripción y push de prueba con la app cerrada.
+  - [ ] 3. Push en el minuto exacto de `effectiveAt` (medir el retraso real).
+  - [ ] 4. Posponer 10 min (notificación y app): vuelve a avisar a los 10 min y las siguientes tomas no cambian.
+  - [ ] 5. Tomada u Omitir: no vuelve a avisar y el progreso se actualiza.
+  - [ ] 6. `docker compose up -d --build` levanta todo.
+- `README.md`: desarrollo local, variables, despliegue, rotación de VAPID y restauración del backup.
+
+**Estimación total:** ≈ 13–18 días de trabajo efectivo.
+
+---
+
+## 4. Riesgos y mitigaciones
+
+| Riesgo                                             | Mitigación                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Doze/ahorro de batería de Android retrasa el push  | `urgency: high`, TTL corto; medición real en el Hito 3; nota en la UI para excluir Chrome de la optimización de batería.                                                                                                      |
+| Acciones de la notificación sin JWT                | Tokens firmados por toma y acción, versionados por `effectiveAt` e idempotentes.                                                                                                                                              |
+| GET con efectos (limitación de ngsw `sendRequest`) | Token de alcance mínimo, `Cache-Control: no-store` y `Referrer-Policy: no-referrer`. Alternativa documentada: SW personalizado que importa `ngsw-worker.js` y hace `POST`.                                                    |
+| Cron caído o lento                                 | Claim con `SKIP LOCKED`, guardia anti-solapamiento, ventana de recuperación y healthcheck.                                                                                                                                    |
+| Errores de zona horaria                            | Todo en UTC/`timestamptz`; horas fijas calculadas con Luxon en la zona del usuario; tests de DST.                                                                                                                             |
+| Prisma 7/8 en transición                           | Fijar 7.10.x; no usar RC.                                                                                                                                                                                                     |
+| Datos de salud (privacidad)                        | Aislamiento por `userId` en cada consulta (tests de acceso cruzado), HTTPS, sin datos clínicos en logs y aviso de privacidad básico. Un endpoint para borrar la cuenta (`DELETE /users/me`) queda como opcional en el Hito 5. |
+
+## 5. Fuera de alcance v1 (el modelo queda preparado)
+
+Cuidadores y pacientes dependientes (`patientUserId` ≠ `createdByUserId`), inventario, interacciones, exportación PDF, recuperación de contraseña por email, i18n (solo español) e iOS.

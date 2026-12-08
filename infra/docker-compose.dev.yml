@@ -1,0 +1,26 @@
+# Local development services (pnpm db:up). The whole stack in containers is the root
+# docker-compose.yml; production is infra/docker-compose.yml.
+name: meditorio-dev
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: meditorio
+      POSTGRES_PASSWORD: meditorio
+      POSTGRES_DB: meditorio
+    ports:
+      # Localhost only, and 5435 by default so it never clashes with a system Postgres or
+      # with the other projects on this machine (5433, 5434).
+      - '127.0.0.1:${DB_PORT:-5435}:5432'
+    volumes:
+      # Postgres 18 images keep data under a versioned subfolder of this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U meditorio -d meditorio']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:
