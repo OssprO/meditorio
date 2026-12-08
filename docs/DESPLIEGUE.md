@@ -40,6 +40,8 @@ Si el 8064 está ocupado, elige otro y úsalo en `WEB_PORT` (paso 3) y en el `pr
 
 ## 2. Las carpetas
 
+**(con tu usuario administrador, no como deploy)**: `deploy` no tiene `sudo` a propósito; si estás en su sesión, sal con `exit`.
+
 ```bash
 sudo install -d -o deploy -g deploy -m 750 /opt/meditorio
 sudo install -d -o deploy -g deploy -m 700 /var/backups/meditorio
@@ -105,24 +107,62 @@ sudo install -d -o deploy -g deploy -m 700 /var/backups/meditorio
 
 ## 5. GitHub y el primer despliegue
 
-1. **La llave SSH.** Es el mismo usuario `deploy` que usa DepAdmin, así que puedes reutilizar su llave y su huella. Si prefieres una propia, sigue el paso 3 de la guía de DepAdmin con el nombre `meditorio_deploy`.
+1. **La llave SSH (en tu computadora).** Meditorio usa su propia llave, aparte de la de DepAdmin, para poder revocarla sin tocar la otra. Genérala sin contraseña, porque GitHub Actions no puede teclearla:
 
-2. En GitHub, en **OssprO/meditorio → Settings → Secrets and variables → Actions**, crea estos **secrets**:
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C "github-actions-meditorio" -f ~/.ssh/meditorio_deploy
+   scp ~/.ssh/meditorio_deploy.pub TU_USUARIO@TU_IP:/tmp/
+   ```
 
-   | Nombre               | Valor                                                                    |
-   | -------------------- | ------------------------------------------------------------------------ |
-   | `DEPLOY_HOST`        | `TU_IP`                                                                  |
-   | `DEPLOY_USER`        | `deploy`                                                                 |
-   | `DEPLOY_SSH_KEY`     | La llave privada completa, con sus líneas `BEGIN` y `END`                |
-   | `DEPLOY_KNOWN_HOSTS` | La línea de `ssh-keyscan -t ed25519 TU_IP` (la misma que tiene DepAdmin) |
+   `TU_USUARIO` es tu usuario administrador del VPS, no `deploy`.
 
-3. En la pestaña **Variables**, crea `APP_URL` = `https://meditorio.osspro.site`. Agrega `DEPLOY_PORT` solo si tu SSH no usa el puerto 22.
+2. **Autoriza la llave (en el VPS, con tu usuario administrador).** Se agrega al final de las llaves de `deploy`, sin borrar la de DepAdmin:
 
-4. En **Settings → Environments**, crea el entorno `production`. Puede quedar sin reglas.
+   ```bash
+   sudo -iu deploy sh -c 'cat >> ~/.ssh/authorized_keys' < /tmp/meditorio_deploy.pub
+   rm /tmp/meditorio_deploy.pub
+   ```
 
-5. Lleva el trabajo a `main` (PR a `develop`, luego PR de `develop` a `main`). Cuando CI pasa en `main`, el workflow **Deploy** corre solo. También se puede lanzar a mano en **Actions → Deploy → Run workflow**.
+   **(en tu computadora)** compruébala; debe imprimir `ok` sin pedir contraseña:
 
-6. **Las imágenes nacen privadas en GHCR**, así que el primer despliegue puede fallar en `docker compose pull` con `denied`. Hazlas públicas: en tu perfil de GitHub, **Packages → meditorio-api → Package settings → Change visibility → Public**, y lo mismo con `meditorio-web`. El código ya es público y las imágenes no llevan datos ni secretos. Después pulsa **Re-run failed jobs**.
+   ```bash
+   ssh -i ~/.ssh/meditorio_deploy -o IdentitiesOnly=yes deploy@TU_IP 'echo ok'
+   ```
+
+3. **Los secrets (en tu computadora, dentro del repositorio).** Con `gh` los valores pasan directo, sin copiar y pegar:
+
+   ```bash
+   gh secret set DEPLOY_HOST --body TU_IP
+   gh secret set DEPLOY_USER --body deploy
+   gh secret set DEPLOY_SSH_KEY < ~/.ssh/meditorio_deploy
+   ssh-keyscan -t ed25519 TU_IP | gh secret set DEPLOY_KNOWN_HOSTS
+   ```
+
+   | Secret               | Qué es                                                                                     |
+   | -------------------- | ------------------------------------------------------------------------------------------ |
+   | `DEPLOY_HOST`        | La IP del VPS                                                                              |
+   | `DEPLOY_USER`        | `deploy`                                                                                   |
+   | `DEPLOY_SSH_KEY`     | La llave **privada** completa, con sus líneas `BEGIN` y `END`                              |
+   | `DEPLOY_KNOWN_HOSTS` | La huella pública del VPS: así Actions sabe que habla con tu servidor y no con un impostor |
+
+   Si tu SSH no usa el puerto 22, usa `ssh-keyscan -p PUERTO ...` y crea la variable `DEPLOY_PORT` (punto 4).
+
+   Para asegurarte de que la huella es la del VPS, compara estas dos salidas; deben coincidir:
+
+   ```bash
+   ssh-keyscan -t ed25519 TU_IP 2>/dev/null | ssh-keygen -lf -          # en tu computadora
+   sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub                # en el VPS
+   ```
+
+   **No necesitas guardar la llave privada:** GitHub ya la tiene y no deja leerla. Bórrala de tu computadora con `rm ~/.ssh/meditorio_deploy` (conserva el `.pub` para reconocer su línea en `authorized_keys`). Si algún día hace falta otra, repite los puntos 1 a 3 y quita la línea vieja de `~deploy/.ssh/authorized_keys`. La huella del VPS es pública y siempre se vuelve a sacar con `ssh-keyscan`.
+
+4. **La variable** (no secret) con la dirección pública: `gh variable set APP_URL --body https://meditorio.osspro.site`. Agrega `DEPLOY_PORT` de la misma forma solo si tu SSH no usa el puerto 22.
+
+5. En **Settings → Environments**, crea el entorno `production`. Puede quedar sin reglas.
+
+6. Lleva el trabajo a `main` (PR a `develop`, luego PR de `develop` a `main`). Cuando CI pasa en `main`, el workflow **Deploy** corre solo. También se puede lanzar a mano en **Actions → Deploy → Run workflow**.
+
+7. **Las imágenes nacen privadas en GHCR**, así que el primer despliegue puede fallar en `docker compose pull` con `denied`. Hazlas públicas: en tu perfil de GitHub, **Packages → meditorio-api → Package settings → Change visibility → Public**, y lo mismo con `meditorio-web`. El código ya es público y las imágenes no llevan datos ni secretos. Después pulsa **Re-run failed jobs**.
 
 ## 6. Comprobar
 
@@ -172,6 +212,6 @@ Como **deploy**, dentro de `/opt/meditorio`:
 | **502 Bad Gateway**                     | Los contenedores no están arriba (`docker compose ps`), o `WEB_PORT` no coincide con el `proxy_pass` |
 | Deploy: `Permission denied (publickey)` | `DEPLOY_SSH_KEY` o `DEPLOY_USER` están mal                                                           |
 | Deploy: `Host key verification failed`  | `DEPLOY_KNOWN_HOSTS` no corresponde al VPS                                                           |
-| Deploy: `denied` al bajar las imágenes  | Los paquetes de GHCR son privados (paso 5.6)                                                         |
+| Deploy: `denied` al bajar las imágenes  | Los paquetes de GHCR son privados (paso 5.7)                                                         |
 | Deploy: `migrate` falla                 | `docker compose logs migrate`. `deploy.sh` ya regresó a la versión anterior                          |
 | «Demasiados intentos» para todos        | El virtual host no envía `X-Forwarded-For`, y la API cuenta a todos como una sola IP                 |
