@@ -1,0 +1,160 @@
+// Persistence model (SPEC.md §4, with the changes in PLAN.md §2). Conventions:
+// - Every instant is UTC in a `timestamptz` column (@db.Timestamptz(3)); the user's time
+//   zone only matters to turn local wall-clock times into instants (schedule engine).
+// - Tables and columns are snake_case; Prisma names stay camelCase.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/platform/prisma/generated"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TreatmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+
+  @@map("treatment_status")
+}
+
+enum ScheduleMode {
+  INTERVAL
+  FIXED_TIMES
+
+  @@map("schedule_mode")
+}
+
+enum DoseStatus {
+  PENDING
+  SNOOZED
+  TAKEN
+  SKIPPED
+  MISSED
+
+  @@map("dose_status")
+}
+
+model User {
+  id                String             @id @default(uuid()) @db.Uuid
+  email             String             @unique
+  name              String
+  passwordHash      String             @map("password_hash")
+  /// IANA zone (America/Mexico_City): FIXED_TIMES are wall-clock times in it.
+  timezone          String             @default("America/Mexico_City")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  treatments        Treatment[]        @relation("PatientTreatments")
+  createdTreatments Treatment[]        @relation("CreatorTreatments")
+  pushSubscriptions PushSubscription[]
+  refreshTokens     RefreshToken[]
+
+  @@map("app_user")
+}
+
+/// Refresh tokens rotate on every use; reusing a rotated one revokes its whole family.
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the token; the token itself only lives in the browser's cookie.
+  tokenHash String    @unique @map("token_hash")
+  /// Every token rotated from one login shares it.
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_token")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("push_subscription")
+}
+
+model Treatment {
+  id              String          @id @default(uuid()) @db.Uuid
+  /// Whose treatment it is. In v1 always the creator; v2 adds caregivers (SPEC.md §3.1).
+  patientUserId   String          @map("patient_user_id") @db.Uuid
+  createdByUserId String          @map("created_by_user_id") @db.Uuid
+  patient         User            @relation("PatientTreatments", fields: [patientUserId], references: [id], onDelete: Cascade)
+  createdBy       User            @relation("CreatorTreatments", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  diagnosisName   String          @map("diagnosis_name")
+  notes           String?
+  startAt         DateTime        @map("start_at") @db.Timestamptz(3)
+  /// The latest scheduledAt among its doses.
+  endAt           DateTime        @map("end_at") @db.Timestamptz(3)
+  status          TreatmentStatus @default(ACTIVE)
+  medications     Medication[]
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([patientUserId, status])
+  @@map("treatment")
+}
+
+model Medication {
+  id            String       @id @default(uuid()) @db.Uuid
+  treatmentId   String       @map("treatment_id") @db.Uuid
+  treatment     Treatment    @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+  name          String
+  dosage        String
+  instructions  String?
+  durationDays  Int          @map("duration_days")
+  firstDoseAt   DateTime     @map("first_dose_at") @db.Timestamptz(3)
+  scheduleMode  ScheduleMode @map("schedule_mode")
+  intervalHours Int?         @map("interval_hours")
+  /// Local "HH:mm" times of the day, for FIXED_TIMES.
+  fixedTimes    String[]     @map("fixed_times")
+  /// Set when an edit removes it: the row stays so its taken and skipped doses do too.
+  endedAt       DateTime?    @map("ended_at") @db.Timestamptz(3)
+  doses         DoseEvent[]
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([treatmentId])
+  @@map("medication")
+}
+
+model DoseEvent {
+  id             String     @id @default(uuid()) @db.Uuid
+  medicationId   String     @map("medication_id") @db.Uuid
+  medication     Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  /// The original time. Never changes: snoozing or taking a dose late moves nothing else.
+  scheduledAt    DateTime   @map("scheduled_at") @db.Timestamptz(3)
+  /// scheduledAt, or the new time after a snooze (+10 min).
+  effectiveAt    DateTime   @map("effective_at") @db.Timestamptz(3)
+  status         DoseStatus @default(PENDING)
+  /// When the scheduler must notify next; null once there is nothing left to send.
+  nextNotifyAt   DateTime?  @map("next_notify_at") @db.Timestamptz(3)
+  /// Reminders sent since effectiveAt; a snooze starts it again at 0.
+  reminderCount  Int        @default(0) @map("reminder_count")
+  notifiedCount  Int        @default(0) @map("notified_count")
+  lastNotifiedAt DateTime?  @map("last_notified_at") @db.Timestamptz(3)
+  snoozeCount    Int        @default(0) @map("snooze_count")
+  resolvedAt     DateTime?  @map("resolved_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, effectiveAt])
+  @@index([status, nextNotifyAt])
+  @@index([medicationId, scheduledAt])
+  @@map("dose_event")
+}

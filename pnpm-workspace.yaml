@@ -1,0 +1,37 @@
+packages:
+  - apps/*
+  - libs/shared/*
+  - tools/*
+
+# pnpm blocks dependency build scripts unless they are listed here.
+allowBuilds:
+  # Downloads the schema engine binary that `prisma migrate` needs.
+  '@prisma/engines': true
+  # The rest only verify or repair native binaries that already arrive through
+  # optionalDependencies, print notices, or build optional native add-ons we do not need.
+  esbuild: false
+  unrs-resolver: false
+  prisma: false
+  protobufjs: false
+  ssh2: false
+  cpu-features: false
+  '@parcel/watcher': false
+  lmdb: false
+  msgpackr-extract: false
+  '@nestjs/core': false
+
+# Patched releases of transitive dependencies with known advisories (pnpm audit --prod),
+# within the ranges their parents accept (the same as DepAdmin's). Drop each one once its
+# parent requires it.
+overrides:
+  # IP spoofing through IPv4-mapped IPv6 addresses in Express' trust proxy (critical).
+  proxy-addr: ^2.0.8
+  # Denial of service and array-limit bypass in query string parsing (Express).
+  qs: ^6.16.1
+  # URI authority injection and host confusion (ajv, through Prisma).
+  fast-uri: ^3.1.9
+  # Event-loop denial of service on crafted source maps.
+  source-map-js: ^1.2.2
+  # ReDoS in Schema.TemplateLiteral's compiled regex (effect, through Prisma's config).
+  # Prisma 7.10.1 pins 3.20.0; remove this once a Prisma release asks for 3.22.1 or later.
+  effect: ^3.22.1
