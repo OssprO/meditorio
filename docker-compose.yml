@@ -39,6 +39,10 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgresql://meditorio:${POSTGRES_PASSWORD:-meditorio}@db:5432/meditorio
       JWT_SECRET: ${JWT_SECRET:-local-only-secret-not-for-production-0000000000}
+      ACTION_TOKEN_SECRET: ${ACTION_TOKEN_SECRET:-local-only-action-secret-not-for-production-00}
+      # Without a pair (pnpm vapid:generate, then export both) the local stack sends no pushes.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       TRUST_PROXY: loopback, uniquelocal
     depends_on:
       migrate:

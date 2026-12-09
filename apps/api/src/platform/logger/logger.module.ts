@@ -3,6 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { LoggerModule as PinoLoggerModule } from 'nestjs-pino';
 import type { AppConfig } from '../config/config.module.js';
 
+/**
+ * What a request log line says about the request. Never the query string: the notification
+ * buttons carry a signed token in `?t=`.
+ */
+export function requestLogFields(req: { method: string; url: string; id: unknown }) {
+  return { id: req.id, method: req.method, url: req.url.split('?')[0] };
+}
+
 @Module({
   imports: [
     PinoLoggerModule.forRootAsync({
@@ -14,13 +22,7 @@ import type { AppConfig } from '../config/config.module.js';
             level: config.get('LOG_LEVEL', { infer: true }),
             // Health data and credentials stay out of the logs: no bodies, no tokens, and no
             // query strings (the notification actions carry a signed token in `?t=`).
-            serializers: {
-              req: (req: { method: string; url: string; id: unknown }) => ({
-                id: req.id,
-                method: req.method,
-                url: req.url.split('?')[0],
-              }),
-            },
+            serializers: { req: requestLogFields },
             redact: [
               'req.headers.authorization',
               'req.headers.cookie',

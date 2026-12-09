@@ -4,6 +4,7 @@ import { validateEnv } from './env.js';
 const valid = {
   DATABASE_URL: 'postgresql://meditorio:meditorio@localhost:5435/meditorio',
   JWT_SECRET: 'x'.repeat(32),
+  ACTION_TOKEN_SECRET: 'y'.repeat(32),
 };
 
 describe('validateEnv', () => {
@@ -18,6 +19,16 @@ describe('validateEnv', () => {
       'loopback',
       'uniquelocal',
     ]);
+  });
+
+  it('takes the VAPID keys in pairs', () => {
+    expect(validateEnv(valid).VAPID_PUBLIC_KEY).toBeUndefined();
+    expect(validateEnv({ ...valid, VAPID_PUBLIC_KEY: 'a', VAPID_PRIVATE_KEY: 'b' })).toMatchObject({
+      VAPID_SUBJECT: 'mailto:admin@osspro.site',
+    });
+    expect(() => validateEnv({ ...valid, VAPID_PUBLIC_KEY: 'a', VAPID_PRIVATE_KEY: ' ' })).toThrow(
+      /VAPID_PRIVATE_KEY/,
+    );
   });
 
   it('lists every invalid variable', () => {

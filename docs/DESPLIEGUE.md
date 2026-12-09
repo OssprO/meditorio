@@ -55,6 +55,8 @@ sudo install -d -o deploy -g deploy -m 700 /var/backups/meditorio
    pnpm vapid:generate
    ```
 
+   Imprime `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y, de paso, un `ACTION_TOKEN_SECRET` (puedes usarlo o dejar el que genera `openssl` abajo).
+
 2. **(como deploy)** Crea el `.env`. Las claves salen al azar; pega el par VAPID donde se indica:
 
    ```bash
@@ -173,6 +175,26 @@ curl -s https://meditorio.osspro.site/api/health          # "status":"ok" y la v
 curl -s https://meditorio.osspro.site/api/health/ready    # lo mismo, solo si la base responde (si no, 503)
 curl -sI https://meditorio.osspro.site | grep -iE 'strict-transport|content-security|cache-control'
 ```
+
+### Los avisos en el teléfono
+
+Desde la versión con el Hito 3, la API **no arranca** si `VAPID_PUBLIC_KEY` o `VAPID_PRIVATE_KEY` no son un par válido (por ejemplo, si quedaron `PEGA_LA_PUBLICA`). `deploy.sh` vuelve entonces a la versión anterior. Antes de desplegarla, comprueba el `.env` del VPS:
+
+```bash
+sudo -iu deploy grep -E '^(VAPID_|ACTION_TOKEN_SECRET)' /opt/meditorio/.env | cut -c1-30
+```
+
+Deben salir las cuatro variables con valores reales. Si falta alguna o tiene el texto de ejemplo, genera el par con `pnpm vapid:generate` en tu computadora y pégalo con `sudo -iu deploy nano /opt/meditorio/.env`.
+
+Después del despliegue, en el teléfono Android con Chrome:
+
+1. Abre `https://meditorio.osspro.site` y crea una cuenta.
+2. Menú de Chrome → **Instalar app**. Abre Meditorio desde el ícono.
+3. **Perfil** → **Activar avisos en este teléfono** → permite las notificaciones. En **Detalles técnicos** anota el número de **Botones máximos**.
+4. **Probar notificación**: debe llegar de inmediato.
+5. **Programar una toma de prueba en 2 minutos** y cierra la app por completo (también desde las apps recientes). El aviso debe llegar a esa hora, con la app cerrada.
+6. Toca **Posponer 10 min**: el aviso debe volver 10 minutos después. En ese, toca **Tomada**: ya no debe volver a avisar, y en **Hoy** la toma aparece como tomada.
+7. Con la app abierta, espera el aviso de otra toma: además de la notificación, la app muestra la alerta con vibración y tono.
 
 ## 7. Respaldos
 

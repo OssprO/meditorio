@@ -5,10 +5,12 @@ import { PrismaClient } from '../src/platform/prisma/generated/client.js';
 describe('the migrated schema', () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     prisma = new PrismaClient({
       adapter: new PrismaPg({ connectionString: inject('databaseUrl') }),
     });
+    // Other files share the database and leave their rows behind.
+    await prisma.$executeRaw`TRUNCATE app_user CASCADE`;
   });
   afterAll(() => prisma.$disconnect());
 
