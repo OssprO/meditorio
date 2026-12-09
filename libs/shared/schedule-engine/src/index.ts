@@ -1,4 +1,2 @@
-// Pure schedule engine (PLAN.md §2.7): turns a medication's plan into the instants of its
-// doses. Used by the API (the source of truth) and by the web app (the live preview).
-// Implemented in Hito 2.
-export {};
+export { diffForEdit, type DosePlanDiff, type ExistingDose } from './diff.js';
+export { computeEndAt, generateDoses, type ScheduleInput } from './generate.js';

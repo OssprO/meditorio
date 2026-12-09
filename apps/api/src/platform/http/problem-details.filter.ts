@@ -9,6 +9,7 @@ import {
 import type { ProblemDetails } from '@meditorio/contracts';
 import type { Response } from 'express';
 import { STATUS_CODES } from 'node:http';
+import { AppError, RequestValidationError } from '../../shared/errors.js';
 
 /** Codes for errors Nest or Express raise themselves (unknown route, rate limit, bad JSON…). */
 const CODE_BY_STATUS: Partial<Record<number, string>> = {
@@ -23,8 +24,9 @@ const CODE_BY_STATUS: Partial<Record<number, string>> = {
 };
 
 /**
- * Turns every error into RFC 9457 Problem Details with a stable `code`. Anything unexpected
- * becomes a 500 whose details stay in the logs.
+ * Turns every error into RFC 9457 Problem Details with a stable `code`: the use cases' own
+ * errors (`AppError`), Nest's and Express'. Anything unexpected becomes a 500 whose details
+ * stay in the logs.
  */
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
@@ -41,6 +43,13 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   }
 
   private toProblem(exception: unknown): ProblemDetails {
+    if (exception instanceof AppError) {
+      const errors = exception instanceof RequestValidationError ? [...exception.errors] : null;
+      return {
+        ...problem(exception.status, exception.code, exception.message),
+        ...(errors && { errors }),
+      };
+    }
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       if (status >= 500) this.logger.error(exception);

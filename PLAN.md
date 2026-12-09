@@ -60,9 +60,9 @@
 5. **Nuevo estado `MISSED`** en `DoseStatus`. Distingue «omitida por el usuario» (`SKIPPED`) de «no resuelta» (auto). El job de mantenimiento la asigna según la regla de §0.
 6. **Fin de tratamiento.** El job de mantenimiento marca `COMPLETED` cuando todas sus tomas están resueltas (`TAKEN`, `SKIPPED` o `MISSED`). Progreso = `TAKEN / total` (se muestran también omitidas y perdidas).
 7. **Semántica de horarios** (lógica pura en Luxon, con zona = `user.timezone`):
-   - `INTERVAL`: horas absolutas. Toma _i_ = `firstDoseAt + i·intervalHours` para `i ∈ [0, floor(durationDays·24 / intervalHours))`.
+   - `INTERVAL`: horas absolutas. Toma _i_ = `firstDoseAt + i·intervalHours` para `i ∈ [0, ceil(durationDays·24 / intervalHours))`: todas las tomas que caen en la ventana `[firstDoseAt, firstDoseAt + durationDays·24 h)`, igual que en `FIXED_TIMES`. Si las horas no dividen la ventana, la última toma queda a menos de un intervalo del final (cada 5 h por 1 día = 5 tomas), y un intervalo mayor que la ventana da solo la primera toma. Los segundos de `firstDoseAt` se descartan.
    - `FIXED_TIMES`: horas de reloj **locales** en la zona del usuario. Se generan todas las ocurrencias en la ventana `[firstDoseAt, firstDoseAt + durationDays días locales)`. `firstDoseAt` es el límite inferior, no necesariamente una toma: si no coincide con una hora fija, la primera toma es la siguiente hora fija. Resultado: `durationDays × fixedTimes.length` tomas.
-   - Horas que no existen por DST se mueven a la siguiente hora válida, y las ambiguas toman la primera ocurrencia. Hay tests con `America/New_York` y `Europe/Madrid` (México ya no tiene horario de verano).
+   - Horas que no existen por DST se recorren lo que dura el salto (02:30 → 03:30), y las ambiguas toman la primera ocurrencia (Luxon por sí solo toma la segunda). Si dos horas caen en el mismo instante tras el salto, queda una sola toma. Hay tests con `America/New_York` y `Europe/Madrid` (México ya no tiene horario de verano).
    - `endAt` = máximo `scheduledAt` de todas las tomas.
 8. **Contradicciones del texto del SPEC.** El modelo Prisma manda: se usa `resolvedAt`, no `takenAt`/`skippedAt`/`snoozedUntil`; el snooze se expresa con `effectiveAt`. Login devuelve `{ accessToken, user }` más la cookie de refresh. `GET /api/treatments?status=` acepta también `CANCELLED`.
 9. **Librerías compartidas sin decoradores**, para no meter `class-validator` ni `reflect-metadata` en el bundle de Angular:
@@ -84,7 +84,7 @@
 - `@db.Timestamptz(3)` en todos los `DateTime`.
 - `DoseStatus` + `MISSED`.
 - `DoseEvent` + `nextNotifyAt DateTime? @db.Timestamptz(3)`, `reminderCount Int @default(0)` e índice `@@index([status, nextNotifyAt])`.
-- `RefreshToken` (id, userId, tokenHash, familyId, expiresAt, revokedAt, createdAt): rotación y detección de reutilización.
+- `RefreshToken` (id, userId, tokenHash, familyId, expiresAt, rotatedAt, replacedById, revokedAt, createdAt): rotación y detección de reutilización, con 30 s de gracia para un reintento cuya respuesta se perdió (migración `refresh_token_rotation`).
 - `Medication` + `endedAt DateTime? @db.Timestamptz(3)`: se marca al quitarlo en una edición, para conservar su historial, porque `onDelete: Cascade` borraría sus tomas.
 - `Treatment` conserva `patientUserId` y `createdByUserId` (preparado para v2).
 
@@ -100,8 +100,8 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - [x] Repositorio en GitHub: `OssprO/meditorio` (público).
 - [x] DNS: `meditorio.osspro.site` → VPS.
 - [x] VPS: Docker, nginx, certbot y el usuario `deploy` (ya los usa DepAdmin).
-- [ ] VPS: `/opt/meditorio`, `.env`, virtual host y certificado (`docs/DESPLIEGUE.md` §1–4).
-- [ ] GitHub: secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` y `DEPLOY_KNOWN_HOSTS`, variable `APP_URL` y entorno `production` (`docs/DESPLIEGUE.md` §5).
+- [x] VPS: `/opt/meditorio`, `.env`, virtual host y certificado (`docs/DESPLIEGUE.md` §1–4).
+- [x] GitHub: secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` y `DEPLOY_KNOWN_HOSTS`, variable `APP_URL` y entorno `production` (`docs/DESPLIEGUE.md` §5).
 - [x] Un teléfono Android con Chrome.
 
 ### Hito 1 — Monorepo, Docker, esquema y CI/CD ✅ (rama `feat/hito-1`)
@@ -127,27 +127,34 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Demo:** `docker compose up -d --build` levanta todo en `http://localhost:8064`; la PWA muestra la versión que reporta `/api/health`.
 - **Cierra:** criterio 6 (stack con un solo comando).
 
-### Hito 2 — Autenticación + motor de cronogramas (≈2–3 días)
+### Hito 2 — Autenticación + motor de cronogramas ✅ (rama `feat/hito-2`)
 
-- `AuthModule`/`UsersModule`:
-  - register (con zona horaria), login, refresh (rotación + detección de reutilización), logout, `me`, `PATCH /users/me`.
-  - argon2, `JwtAuthGuard` global con `@Public()`, decorador `@CurrentUser()` y throttling en login/registro.
-- `ScheduleGeneratorService`: envoltorio Nest delgado sobre `libs/shared/schedule-engine`. Funciones puras:
-  - `generateDoses(medication, timezone): Date[]`
-  - `computeEndAt(...)`
-  - `diffForEdit(existingDoses, newPlan, now)`: qué tomas futuras borrar, conservar o crear. **Nunca se borra el historial.** Si se quita un medicamento o se acorta `durationDays`, la fila de `Medication` se conserva (con `endedAt` si se quitó) y solo se eliminan sus tomas futuras `PENDING`/`SNOOZED`. Un medicamento se borra físicamente solo si no tiene ninguna toma resuelta.
+- `AuthModule`/`UsersModule` (capas `domain` / `application` / `infrastructure` / `http`, como DepAdmin):
+  - register (con zona horaria; entra de inmediato), login, refresh (rotación + detección de reutilización + gracia de 30 s), logout, `GET /auth/me`, `PATCH /users/me`.
+  - argon2id (parámetros OWASP), access token JWT HS256 de 15 min con `jose`, refresh token en cookie `meditorio_refresh` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`), guardia global `AccessTokenGuard` con `@Public()`, decorador `@CurrentUser()`.
+  - Límite de intentos: `AUTH_ATTEMPTS_PER_MINUTE` (10 por defecto) por IP en el registro y por IP + email en el login.
+  - Errores del dominio sin framework (`AppError`) y validación con zod (`ZodValidationPipe`) → Problem Details `VALIDATION_FAILED` con `errors[]`.
+- Contratos compartidos: esquemas zod de registro, login, perfil y cronograma de un medicamento (`medicationScheduleSchema`, con límites: 365 días, 168 h, 12 horas fijas, 3000 tomas).
+- `libs/shared/schedule-engine`, funciones puras:
+  - `generateDoses(schedule, timezone): Date[]`
+  - `computeEndAt(instants)`
+  - `diffForEdit(existingDoses, plannedInstants, now)` por medicamento: qué tomas conservar, quitar o crear. **Nunca se borra el historial**: las resueltas y las ya vencidas se conservan; solo se quitan las futuras `PENDING`/`SNOOZED` que el plan ya no tiene; nunca se crean tomas con `scheduledAt <= now`. Conservar la fila de `Medication` con `endedAt`, o borrarla si no tiene tomas resueltas, le toca al servicio de tratamientos (Hito 3).
+  - El envoltorio Nest (`ScheduleGeneratorService`) pasa al Hito 3, junto con su primer usuario, `TreatmentsModule`.
+- CI aplica de verdad los pisos de cobertura: `test` corre con `--coverage` en el motor (95 %) y en la API (90 % de `domain/` y `application/`).
 - **Tests exhaustivos del motor**:
-  - Intervalo: 6/8/12/24 h y no divisores (5 h, 7 h) → `floor`.
+  - Intervalo: 6/8/12/24 h y no divisores (5 h, 7 h) → `ceil` (ventana `[firstDoseAt, +durationDays·24 h)`).
   - Horas fijas: primer día parcial, `firstDoseAt` igual a una hora fija, horas desordenadas o duplicadas, cruce de medianoche (23:00 y 00:30).
   - DST hacia adelante y hacia atrás (NY, Madrid) y `America/Mexico_City`.
   - `endAt` con varios medicamentos.
   - Inmutabilidad: snooze o toma tardía no alteran el `scheduledAt` de las demás.
   - Escenario de 5 medicamentos mixtos con conteo exacto.
-  - Cobertura ≥ 95 % en el motor.
+  - Cobertura ≥ 95 % en el motor (hoy: 100 % de líneas, 97 % de ramas).
+- **Pruebas de la API:** unitarias de los casos de uso con dobles en memoria (100 %) e integración HTTP contra Postgres 18: cabeceras de la cookie, rotación, reutilización, dos refresh simultáneos con el mismo token, logout, perfil y límites de intentos.
 - **Cierra (lógica):** criterio 1.
 
 ### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real (≈3–4 días)
 
+- `ScheduleGeneratorService`: envoltorio Nest del motor (usa la zona del usuario).
 - `TreatmentsModule`: `POST`, `GET` (con filtro), `GET :id` (progreso), `PATCH :id` (edición con regeneración en una transacción), `PATCH :id/cancel` (futuras `PENDING`/`SNOOZED` → `SKIPPED`).
 - `DosesModule`:
   - `GET /doses/today`: día local del usuario; agrupa en `DUE_NOW`, `UPCOMING` y `COMPLETED`; incluye vencidas no resueltas de las últimas 12 h.
@@ -157,7 +164,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - `NotificationsModule`: VAPID (`vapid-public-key`), suscripciones (`POST`/`DELETE`, upsert por `endpoint`), `test` y `PushSenderService` (con `web-push`; borra en 404/410).
 - `DoseSchedulerService`:
   - Cron por minuto: claim atómico, recordatorios y ventana de recuperación.
-  - Job de mantenimiento (cada 5 min): `MISSED` y `COMPLETED`.
+  - Job de mantenimiento (cada 5 min): `MISSED` y `COMPLETED`. Además, una vez al día, borra los refresh tokens vencidos.
   - Tests unitarios (reloj inyectable, sender simulado) + **test de integración contra Postgres real** para el claim concurrente.
 - Script `npm run vapid:generate`.
 - **Push-lab mínimo en `apps/web`**: SW activo, manifest, botón «Activar avisos» y «Probar notificación».
@@ -195,6 +202,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
   4. **Mis tratamientos**: activos y pasados, barra de progreso, detalle, cancelar y editar.
   5. **Perfil**: zona horaria, dispositivos con avisos activos y cerrar sesión (desuscribe).
 - Accesibilidad: botones ≥ 48 px, contraste AA, `aria-live` en alertas. Estados vacíos, de carga y de error en español.
+- **Un solo refresh a la vez.** Dos refresh simultáneos con la misma cookie pueden dejar en el navegador el token que ya rotó (las dos respuestas traen `Set-Cookie` y gana la última), y el siguiente refresh, pasada la gracia de 30 s, revocaría la sesión. La PWA comparte una sola promesa de refresh por pestaña y usa `navigator.locks` entre pestañas.
 - Tests:
   - unitarios de stores y servicios;
   - de componentes en el wizard y en Hoy;
