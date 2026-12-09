@@ -44,6 +44,13 @@ export class PrismaRefreshTokenRepository implements RefreshTokenRepository {
       data: { revokedAt: at },
     });
   }
+
+  async deleteExpired(now: Date): Promise<number> {
+    const { count } = await this.prisma.refreshToken.deleteMany({
+      where: { expiresAt: { lt: now } },
+    });
+    return count;
+  }
 }
 
 function toRow(token: RefreshToken) {

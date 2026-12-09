@@ -14,7 +14,8 @@
     "test:int": "vitest run --config vitest.config.int.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "vapid:generate": "node scripts/generate-vapid.mjs"
   },
   "dependencies": {
     "@meditorio/contracts": "workspace:*",

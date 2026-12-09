@@ -16,3 +16,11 @@ html,
 body {
   @apply min-h-dvh bg-slate-50 text-slate-900 antialiased;
 }
+
+/* Buttons of the push lab (Hito 3): at least 48 px tall, for fingers. */
+@utility btn-primary {
+  @apply min-h-12 rounded-xl bg-brand-700 px-4 py-3 font-semibold text-white disabled:opacity-50;
+}
+@utility btn-secondary {
+  @apply min-h-12 rounded-xl border border-brand-700 px-4 py-3 font-semibold text-brand-800 disabled:opacity-50;
+}

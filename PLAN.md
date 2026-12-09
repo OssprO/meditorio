@@ -51,7 +51,7 @@
    - `nextNotifyAt timestamptz?`: cuándo toca el siguiente aviso. Se indexa `(status, nextNotifyAt)`.
    - `reminderCount int`: se reinicia a 0 en cada snooze.
    - Al crear una toma, `nextNotifyAt = scheduledAt`. Después de cada envío, `nextNotifyAt = now + 10 min` si `reminderCount < 3`, o `null` en caso contrario.
-   - Snooze: `effectiveAt = nextNotifyAt = now + 10 min`, `reminderCount = 0`, `snoozeCount += 1`.
+   - Snooze: `effectiveAt = nextNotifyAt =` el minuto actual + 10 min (14:03:25 → 14:13:00), `reminderCount = 0`, `snoozeCount += 1`.
 4. **Despacho atómico.** El cron (`0 * * * * *`, segundo 0) reclama las tomas con un solo `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING …` y actualiza `lastNotifiedAt`, `notifiedCount` y `nextNotifyAt` en la misma sentencia. Además:
    - Un guardia evita ejecuciones solapadas.
    - **Recuperación tras caída**: si `nextNotifyAt` lleva más de 15 min de retraso, no se envía la ráfaga de avisos atrasados. Se manda **un único aviso tardío** («Toma atrasada…»), siempre que la toma no haya pasado aún a `MISSED`, y se continúa con los recordatorios normales a partir de `now`. Así ninguna toma queda sin notificar, y tampoco llegan avisos duplicados ni viejos.
@@ -152,27 +152,31 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Pruebas de la API:** unitarias de los casos de uso con dobles en memoria (100 %) e integración HTTP contra Postgres 18: cabeceras de la cookie, rotación, reutilización, dos refresh simultáneos con el mismo token, logout, perfil y límites de intentos.
 - **Cierra (lógica):** criterio 1.
 
-### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real (≈3–4 días)
+### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real (rama `feat/hito-3`; falta la validación en el teléfono)
 
-- `ScheduleGeneratorService`: envoltorio Nest del motor (usa la zona del usuario).
-- `TreatmentsModule`: `POST`, `GET` (con filtro), `GET :id` (progreso), `PATCH :id` (edición con regeneración en una transacción), `PATCH :id/cancel` (futuras `PENDING`/`SNOOZED` → `SKIPPED`).
+- `ScheduleGeneratorService` (`ScheduleGenerator`): el motor con la zona del usuario, leída al crear o editar.
+- `TreatmentsModule`:
+  - `POST`, `GET` (`?status=`), `GET :id` (progreso por tratamiento y por medicamento), `PATCH :id` y `PATCH :id/cancel`.
+  - Edición: el cuerpo es el tratamiento completo. Un medicamento con `id` se cambia, uno sin `id` se agrega y uno omitido se quita. Todo en una transacción con la fila del tratamiento bloqueada (`FOR UPDATE`), usando `diffForEdit`. Un medicamento quitado con historial queda con `endedAt` y sus tomas vencidas abiertas pasan a `SKIPPED`; sin historial, se borra. `endAt` se recalcula.
+  - Cancelar pasa a `SKIPPED` **todas** las tomas abiertas, no solo las futuras: una vencida de un tratamiento cancelado no debe seguir avisando.
+  - Un tratamiento que empezó días atrás conserva sus tomas pasadas (cuentan en el progreso), pero solo se notifican las de los últimos 15 min; las demás no generan una ráfaga de avisos atrasados. El mantenimiento las marca `MISSED`.
+  - Límite: 20 medicamentos por tratamiento.
 - `DosesModule`:
-  - `GET /doses/today`: día local del usuario; agrupa en `DUE_NOW`, `UPCOMING` y `COMPLETED`; incluye vencidas no resueltas de las últimas 12 h.
-  - `take`, `snooze` y `skip` con transición de estados validada (máquina de estados pura y testeada).
-  - Endpoint de acciones firmadas.
-- Pasar `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` y `ACTION_TOKEN_SECRET` al servicio `api` en `infra/docker-compose.yml` y validarlas en `env.ts` (ya están en el `.env` del VPS).
-- `NotificationsModule`: VAPID (`vapid-public-key`), suscripciones (`POST`/`DELETE`, upsert por `endpoint`), `test` y `PushSenderService` (con `web-push`; borra en 404/410).
-- `DoseSchedulerService`:
-  - Cron por minuto: claim atómico, recordatorios y ventana de recuperación.
-  - Job de mantenimiento (cada 5 min): `MISSED` y `COMPLETED`. Además, una vez al día, borra los refresh tokens vencidos.
-  - Tests unitarios (reloj inyectable, sender simulado) + **test de integración contra Postgres real** para el claim concurrente.
-- Script `npm run vapid:generate`.
-- **Push-lab mínimo en `apps/web`**: SW activo, manifest, botón «Activar avisos» y «Probar notificación».
-- **Despliegue real** a `meditorio.osspro.site` (Nginx del host + certbot + pipeline). En el teléfono:
-  - registrar `Notification.maxActions` (confirmar el límite de 2 botones),
-  - instalar la PWA,
-  - recibir el push de prueba **con la app cerrada**,
-  - comprobar que «Tomada» y «Posponer» funcionan desde la notificación.
+  - `GET /doses/today`: día local del usuario, más las abiertas de las últimas 12 h; sin tratamientos cancelados.
+  - Máquina de estados (`decide`): tomar u omitir desde `PENDING`, `SNOOZED` o `MISSED`; repetir la misma acción no hace nada; pasar de `TAKEN` a `SKIPPED` o al revés es 409. Posponer solo una toma abierta y ya vencida. Actualización con compare-and-set (estado + `effectiveAt`).
+  - `GET /doses/:id/actions/:action?t=` (`@Public`): JWT HS256 con `ACTION_TOKEN_SECRET` y audiencia propia, 24 h, `ver` = `effectiveAt`. Repetir una acción ya aplicada es inocuo; un enlace anterior al último snooze se rechaza (409 `STALE_ACTION_LINK`).
+- `NotificationsModule`: `vapid-public-key` (pública; 503 `PUSH_NOT_CONFIGURED` sin claves), suscripciones (upsert por `endpoint`; un dispositivo pasa a la última cuenta que lo suscribió), `test` y `PushNotifier` con `web-push` (borra la suscripción en 404/410; del endpoint solo se registra el host).
+- `DoseScheduler` (segundo 0 de cada minuto) y `DoseMaintenance` (cada 5 min, segundo 30):
+  - Claim en una sola sentencia: `FOR UPDATE OF d SKIP LOCKED`, lotes de 200. Excluye tratamientos no activos, medicamentos terminados, tomas de más de 12 h y tomas ya superadas por la siguiente del mismo medicamento.
+  - Aviso inicial y 3 recordatorios cada 10 min; un snooze vuelve a empezar. Tras una caída, un solo aviso «Toma atrasada».
+  - Todo cae en minutos enteros: el tick se redondea a su minuto (aunque el timer dispare unos milisegundos antes o después) y los recordatorios y snoozes se calculan desde el inicio del minuto, para que el siguiente tick los encuentre vencidos.
+  - `web-push`: `urgency: high`, `TTL: 600`, `topic` = id de la toma.
+  - Mantenimiento: `MISSED` y `COMPLETED`. Un job diario (04:15 UTC) borra los refresh tokens vencidos.
+  - Los timers solo se registran con `JOBS_ENABLED` (`ConditionalModule`).
+- Configuración: `ACTION_TOKEN_SECRET` obligatoria; el par VAPID es opcional en `env.ts` (sin él no se envían avisos), pero obligatorio en `infra/docker-compose.yml`. Claves VAPID mal formadas detienen la API al arrancar. Script `pnpm vapid:generate`.
+- **Push-lab en `apps/web`**: service worker de Angular (solo en build de producción), manifest, íconos generados (`tools/icons`), entrar o crear cuenta, «Activar avisos», «Probar notificación», «Programar una toma de prueba en 2 minutos» y el valor de `Notification.maxActions`.
+- Pruebas: unitarias de dominio y casos de uso (99 % de líneas) e integración contra Postgres 18: tratamientos (escenario de 5 medicamentos = 77 tomas), tomas y enlaces firmados, el claim con 4 llamadas concurrentes sobre 40 tomas sin duplicados, recordatorios, snooze, aviso atrasado, `MISSED` y `COMPLETED`, y suscripciones.
+- **Pendiente: despliegue real y validación en el teléfono** (`docs/DESPLIEGUE.md` §6, «Los avisos en el teléfono»): registrar `Notification.maxActions`, instalar la PWA, recibir el push con la app cerrada y probar «Tomada» y «Posponer» desde la notificación.
 - **Cierra:** criterios 2, 3 y 5 (backend); la parte backend del 4.
 
 ### Hito 4 — Frontend PWA completo (≈5–7 días)

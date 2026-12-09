@@ -20,7 +20,7 @@
     "format:check": "prettier --check .",
     "db:up": "docker compose -f infra/docker-compose.dev.yml up -d --wait",
     "db:down": "docker compose -f infra/docker-compose.dev.yml down",
-    "vapid:generate": "pnpm --filter @meditorio/api exec web-push generate-vapid-keys"
+    "vapid:generate": "pnpm --filter @meditorio/api vapid:generate"
   },
   "lint-staged": {
     "*.{ts,js,mjs}": [

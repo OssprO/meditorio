@@ -52,6 +52,11 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgresql://meditorio:${POSTGRES_PASSWORD}@db:5432/meditorio
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ACTION_TOKEN_SECRET: ${ACTION_TOKEN_SECRET:?set ACTION_TOKEN_SECRET in .env}
+      # Web Push (pnpm vapid:generate). Changing the pair drops every phone's subscription.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?set VAPID_PUBLIC_KEY in .env}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?set VAPID_PRIVATE_KEY in .env}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@osspro.site}
       # Both proxies (the VPS's nginx and the web container) reach the API from private
       # addresses; the client's IP is the last public one they forward.
       TRUST_PROXY: loopback, uniquelocal

@@ -1,10 +1,12 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 import type { HealthResponse } from '@meditorio/contracts';
+import { PushLab } from '../push-lab/push-lab';
 
-/** Temporary home (Hito 1): proves the PWA reaches the API through the same origin. */
+/** Temporary home (Hitos 1 and 3): the API's version and the push lab. Hito 4 replaces it. */
 @Component({
   selector: 'app-home',
+  imports: [PushLab],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-6 p-6">
@@ -22,6 +24,7 @@ import type { HealthResponse } from '@meditorio/contracts';
           Sin conexión con el servidor
         }
       </p>
+      <app-push-lab />
     </main>
   `,
 })

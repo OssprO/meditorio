@@ -22,6 +22,9 @@ export const PASSWORD_MIN_LENGTH = 8;
 /** Caps the work one request can make argon2 do. */
 export const PASSWORD_MAX_LENGTH = 128;
 
+/** Medications in one treatment. */
+export const MAX_MEDICATIONS_PER_TREATMENT = 20;
+
 /** Limits of one medication's schedule. */
 export const MAX_DURATION_DAYS = 365;
 export const MAX_INTERVAL_HOURS = 168;

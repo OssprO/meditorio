@@ -1,6 +1,7 @@
 // In-memory stand-ins for the ports, for the use cases' unit tests. The Prisma adapters they
 // replace are covered by the integration tests (test/*.int-spec.ts).
 import { randomUUID } from 'node:crypto';
+import { DoseStatus, OPEN_DOSE_STATUSES, type PushPayload } from '@meditorio/contracts';
 import type { Clock } from '../platform/clock/clock.js';
 import type {
   AccessToken,
@@ -10,6 +11,22 @@ import type {
   SecretGenerator,
 } from '../modules/auth/domain/ports.js';
 import { RefreshToken } from '../modules/auth/domain/refresh-token.js';
+import type { ActionClaims, ActionTokens } from '../modules/doses/domain/action-tokens.js';
+import type {
+  Dose,
+  DoseChange,
+  DoseRepository,
+  DoseVersion,
+} from '../modules/doses/domain/dose.js';
+import type { DoseDispatchRepository, DueDose } from '../modules/doses/domain/notices.js';
+import type {
+  NewSubscription,
+  PushDelivery,
+  PushResult,
+  PushSender,
+  PushSubscriptionRepository,
+  StoredSubscription,
+} from '../modules/notifications/domain/push.js';
 import type {
   NewUser,
   ProfileChanges,
@@ -26,6 +43,10 @@ export class FakeClock implements Clock {
 
   advance(ms: number): void {
     this.current = new Date(this.current.getTime() + ms);
+  }
+
+  set(at: Date): void {
+    this.current = new Date(at);
   }
 }
 
@@ -99,6 +120,17 @@ export class InMemoryRefreshTokens implements RefreshTokenRepository {
     }
     return Promise.resolve();
   }
+
+  deleteExpired(now: Date): Promise<number> {
+    let deleted = 0;
+    for (const token of [...this.rows.values()]) {
+      if (token.expiresAt < now) {
+        this.rows.delete(token.id);
+        deleted++;
+      }
+    }
+    return Promise.resolve(deleted);
+  }
 }
 
 export function propsOf(token: RefreshToken) {
@@ -154,5 +186,163 @@ export class FakeSecrets implements SecretGenerator {
 
   hashRefreshToken(token: string): string {
     return `h(${token})`;
+  }
+}
+
+// Doses and notifications.
+
+export class FakeActionTokens implements ActionTokens {
+  /** Signs by wrapping the claims: enough to check what the use cases put in a link. */
+  sign(claims: ActionClaims): Promise<string> {
+    return Promise.resolve(`signed:${JSON.stringify(claims)}`);
+  }
+
+  verify(token: string): Promise<ActionClaims | null> {
+    if (!token.startsWith('signed:')) return Promise.resolve(null);
+    return Promise.resolve(JSON.parse(token.slice('signed:'.length)) as ActionClaims);
+  }
+}
+
+export class InMemoryDoses implements DoseRepository {
+  readonly rows = new Map<string, Dose & { userId: string }>();
+  /** Makes the next N `apply` calls lose a race, as if another request changed the dose. */
+  racesToLose = 0;
+
+  add(userId: string, dose: Partial<Dose> & Pick<Dose, 'scheduledAt'>): Dose {
+    const stored = {
+      id: randomUUID(),
+      treatmentId: 't1',
+      medicationId: 'm1',
+      diagnosisName: 'Faringitis',
+      medicationName: 'Amoxicilina 500 mg',
+      dosage: '1 cápsula',
+      instructions: null,
+      effectiveAt: dose.scheduledAt,
+      status: DoseStatus.PENDING,
+      snoozeCount: 0,
+      resolvedAt: null,
+      ...dose,
+      userId,
+    };
+    this.rows.set(stored.id, stored);
+    return stored;
+  }
+
+  findOwned(userId: string, id: string): Promise<Dose | null> {
+    const row = this.rows.get(id);
+    return Promise.resolve(row && row.userId === userId ? row : null);
+  }
+
+  apply(id: string, expected: DoseVersion, change: DoseChange): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (this.racesToLose > 0) {
+      this.racesToLose--;
+      return Promise.resolve(false);
+    }
+    if (
+      !row ||
+      row.status !== expected.status ||
+      row.effectiveAt.getTime() !== expected.effectiveAt.getTime()
+    ) {
+      return Promise.resolve(false);
+    }
+    this.rows.set(
+      id,
+      change.kind === 'resolve'
+        ? { ...row, status: change.status, resolvedAt: change.resolvedAt }
+        : {
+            ...row,
+            status: DoseStatus.SNOOZED,
+            effectiveAt: change.effectiveAt,
+            snoozeCount: change.snoozeCount,
+          },
+    );
+    return Promise.resolve(true);
+  }
+
+  listForDay(userId: string, from: Date, to: Date, openSince: Date): Promise<Dose[]> {
+    return Promise.resolve(
+      [...this.rows.values()].filter(
+        (dose) =>
+          dose.userId === userId &&
+          dose.scheduledAt < to &&
+          (dose.scheduledAt >= from ||
+            (OPEN_DOSE_STATUSES.includes(dose.status) && dose.scheduledAt >= openSince)),
+      ),
+    );
+  }
+}
+
+export class FakeDispatch implements DoseDispatchRepository {
+  /** What each `claimDue` call returns, in order; then nothing. */
+  readonly batches: DueDose[][] = [];
+  readonly claims: { now: Date; limit: number }[] = [];
+  missed = 0;
+  completed = 0;
+  /** Resolves the next claim only when released: to test overlapping runs. */
+  gate: Promise<void> | null = null;
+
+  async claimDue(now: Date, limit: number): Promise<DueDose[]> {
+    this.claims.push({ now, limit });
+    if (this.gate) await this.gate;
+    return this.batches.shift() ?? [];
+  }
+
+  markMissed(): Promise<number> {
+    return Promise.resolve(this.missed);
+  }
+
+  completeFinished(): Promise<number> {
+    return Promise.resolve(this.completed);
+  }
+}
+
+export class InMemorySubscriptions implements PushSubscriptionRepository {
+  readonly rows = new Map<string, StoredSubscription & { userId: string }>();
+
+  save(userId: string, subscription: NewSubscription): Promise<void> {
+    const existing = [...this.rows.values()].find((r) => r.endpoint === subscription.endpoint);
+    const id = existing?.id ?? randomUUID();
+    this.rows.set(id, {
+      id,
+      userId,
+      endpoint: subscription.endpoint,
+      p256dh: subscription.p256dh,
+      auth: subscription.auth,
+    });
+    return Promise.resolve();
+  }
+
+  remove(userId: string, endpoint: string): Promise<void> {
+    for (const row of [...this.rows.values()]) {
+      if (row.userId === userId && row.endpoint === endpoint) this.rows.delete(row.id);
+    }
+    return Promise.resolve();
+  }
+
+  listForUser(userId: string): Promise<StoredSubscription[]> {
+    return Promise.resolve([...this.rows.values()].filter((row) => row.userId === userId));
+  }
+
+  delete(id: string): Promise<void> {
+    this.rows.delete(id);
+    return Promise.resolve();
+  }
+}
+
+export class FakePushSender implements PushSender {
+  readonly sent: { endpoint: string; payload: PushPayload; delivery: PushDelivery }[] = [];
+  /** What sending to an endpoint yields; `sent` when absent. */
+  readonly results = new Map<string, PushResult>();
+
+  constructor(public publicKey: string | null = 'public-key') {}
+
+  send(
+    subscription: StoredSubscription,
+    payload: PushPayload,
+    delivery: PushDelivery,
+  ): Promise<PushResult> {
+    this.sent.push({ endpoint: subscription.endpoint, payload, delivery });
+    return Promise.resolve(this.results.get(subscription.endpoint) ?? 'sent');
   }
 }
