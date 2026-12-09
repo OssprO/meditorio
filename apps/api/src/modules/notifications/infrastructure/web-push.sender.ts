@@ -45,6 +45,16 @@ export class WebPushSender implements PushSender {
     } catch (error) {
       const status = error instanceof WebPushError ? error.statusCode : undefined;
       if (status === 404 || status === 410) return 'gone';
+      // 403: the subscription was made with another VAPID key (the pair was rotated) and will
+      // never accept ours. The phone subscribes again with the new key the next time the app
+      // opens (PushNotifications). Logged, because a broken key of our own looks the same.
+      if (status === 403) {
+        this.logger.warn(
+          { status, pushService: new URL(subscription.endpoint).host },
+          'Push subscription rejects this VAPID key: deleting it',
+        );
+        return 'gone';
+      }
       // The endpoint is a capability URL, and WebPushError carries it: log only its host.
       this.logger.warn(
         {

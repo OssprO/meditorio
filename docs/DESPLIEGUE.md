@@ -200,17 +200,44 @@ Después del despliegue, en el teléfono Android con Chrome:
 
 `deploy.sh` saca un respaldo antes de cada despliegue. Sin `RESTIC_PASSWORD` en el `.env` es un `pg_dump` sin cifrar en `/var/backups/meditorio`, y avisa.
 
-Para el respaldo nocturno cifrado hacia Backblaze B2 se sigue el mismo procedimiento que en DepAdmin (su guía, §9), con estos cambios:
+El aviso de privacidad promete una copia **cifrada cada noche**, conservada hasta un año (14 diarias, 8 semanales y 12 mensuales), en el VPS y en Backblaze B2. Estos pasos la dejan funcionando. Usan la cuenta, el bucket y la llave de B2 de DepAdmin (su guía, §9.1), en otra carpeta y con otra contraseña de `restic`.
 
-- otro bucket o prefijo en `RESTIC_REMOTE_REPOSITORY`;
-- otra contraseña de restic;
-- un cron en `/opt/meditorio`:
+### 7.1 Los secretos (como deploy)
 
-  ```bash
-  30 3 * * * /opt/meditorio/backup.sh >> /var/backups/meditorio/backup.log 2>&1
-  ```
+Copia las llaves de B2 del `.env` de DepAdmin sin mostrarlas, y crea una contraseña de `restic` al azar:
 
-  Usa otro minuto si el de DepAdmin corre a la misma hora.
+```bash
+cd /opt/meditorio
+sed -i -E '/^(RESTIC_PASSWORD|RESTIC_REMOTE_REPOSITORY|B2_KEY_ID|B2_APPLICATION_KEY)=$/d' .env
+grep -E '^(B2_KEY_ID|B2_APPLICATION_KEY)=.' /opt/depadmin/.env >> .env
+echo "RESTIC_REMOTE_REPOSITORY=$(sed -n 's/^RESTIC_REMOTE_REPOSITORY=//p' /opt/depadmin/.env | tail -n 1 | sed 's#/[^/]*$#/meditorio#')" >> .env
+echo "RESTIC_PASSWORD=$(openssl rand -base64 32)" >> .env
+grep -E '^(RESTIC_PASSWORD|RESTIC_REMOTE_REPOSITORY|B2_KEY_ID|B2_APPLICATION_KEY)=' .env | cut -d= -f1 | sort | uniq -c
+grep '^RESTIC_REMOTE_REPOSITORY=' .env     # debe terminar en /meditorio
+```
+
+- El penúltimo comando debe listar las cuatro variables, **una vez cada una**.
+- **Copia `RESTIC_PASSWORD` (`grep '^RESTIC_PASSWORD=' .env`) a tu gestor de contraseñas.** Si el VPS se pierde, sin ella nadie puede abrir los respaldos de B2.
+- `HEALTHCHECKS_PING_URL` es opcional. Si la usas, que sea la de **otro proyecto** de healthchecks.io: con la de DepAdmin, los dos respaldos avisarían a la misma revisión `backup`.
+
+### 7.2 Crear los repositorios y probar (como deploy)
+
+```bash
+cd /opt/meditorio
+./backup.sh init     # crea el repositorio del VPS y el de B2; si falla, corrige el .env y se repite
+./backup.sh          # el respaldo de cada noche, ahora a mano
+./backup.sh list     # debe mostrar una copia en el VPS y otra en B2
+```
+
+### 7.3 Cada noche (como deploy)
+
+Con `crontab -e`, agrega esta línea debajo de la de DepAdmin. Corre a las 3:45, un cuarto de hora después de DepAdmin, para que no coincidan:
+
+```
+45 3 * * * /opt/meditorio/backup.sh >> /var/backups/meditorio/backup.log 2>&1
+```
+
+Para comprobar que el nocturno corre: `crontab -l` como **deploy** debe mostrar esa línea, y `tail /var/backups/meditorio/backup.log` una entrada de cada noche. Los `.dump` sin cifrar de antes se borran solos a las dos semanas. Cómo restaurar: [README → «Restaurar un respaldo»](../README.md#restaurar-un-respaldo).
 
 ---
 
@@ -224,6 +251,8 @@ Como **deploy**, dentro de `/opt/meditorio`:
 | Ver si todo está bien        | `docker compose ps`                                                                                                   |
 | Ver los logs                 | `docker compose logs -f api` (o `web`, `db`, `migrate`)                                                               |
 | Volver a la versión anterior | `./deploy.sh 1.0.2`, con una versión de **Releases**. Si la nueva agregó una migración, restaura también el respaldo. |
+| Restaurar un respaldo        | [README → «Restaurar un respaldo»](../README.md#restaurar-un-respaldo)                                                |
+| Rotar las llaves VAPID       | [README → «Rotar las llaves VAPID»](../README.md#rotar-las-llaves-vapid)                                              |
 | Cerrar todas las sesiones    | Cambia `JWT_SECRET` en `.env` y corre `docker compose up -d`                                                          |
 
 ## Si algo falla

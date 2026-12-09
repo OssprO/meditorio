@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the VPS (docs/DESPLIEGUE.md §9), the same way as DepAdmin's:
+# Runs on the VPS (docs/DESPLIEGUE.md §7), the same way as DepAdmin's:
 #   ./backup.sh          every night, from cron: dumps the database into the encrypted
 #                        repository on the VPS, copies it to Backblaze B2, keeps 14 daily,
 #                        8 weekly and 12 monthly copies in both and tells healthchecks.io
@@ -32,17 +32,17 @@ restic() { docker compose --progress quiet run --rm -T --user "$(id -u):$(id -g)
 dump() { docker compose exec -T db pg_dump -U meditorio -d meditorio --format=custom; }
 
 if [[ -z "$(env_value RESTIC_PASSWORD)" ]]; then
-  # Until restic is set up (docs/DESPLIEGUE.md §9), a plain dump, and a warning.
+  # Until restic is set up (docs/DESPLIEGUE.md §7), a plain dump, and a warning.
   file="${dir}/meditorio-$(date +%Y%m%d-%H%M).dump"
   dump > "${file}.part"
   mv "${file}.part" "$file"
   find "${dir:?}" -maxdepth 1 -name 'meditorio-*.dump' -mtime +14 -delete
-  echo "$(date -Is) backup: $file, NOT encrypted: set up restic (docs/DESPLIEGUE.md §9)" >&2
-  ping /fail "restic is not set up (docs/DESPLIEGUE.md §9)"
+  echo "$(date -Is) backup: $file, NOT encrypted: set up restic (docs/DESPLIEGUE.md §7)" >&2
+  ping /fail "restic is not set up (docs/DESPLIEGUE.md §7)"
   exit 0
 fi
 if [[ "$mode" != local && -z "$remote" ]]; then
-  echo "backup: set RESTIC_REMOTE_REPOSITORY in .env (docs/DESPLIEGUE.md §9)" >&2
+  echo "backup: set RESTIC_REMOTE_REPOSITORY in .env (docs/DESPLIEGUE.md §7)" >&2
   exit 1
 fi
 

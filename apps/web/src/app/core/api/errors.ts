@@ -4,6 +4,7 @@ import type { ProblemDetails } from '@meditorio/contracts';
 /** What the user reads for each `code` of the API's Problem Details. */
 const MESSAGES: Record<string, string> = {
   INVALID_CREDENTIALS: 'El correo o la contraseña no coinciden.',
+  WRONG_PASSWORD: 'La contraseña no es correcta.',
   EMAIL_TAKEN: 'Ya existe una cuenta con ese correo. Entra con ella.',
   SESSION_INVALID: 'Tu sesión terminó. Entra de nuevo.',
   UNAUTHENTICATED: 'Tu sesión terminó. Entra de nuevo.',

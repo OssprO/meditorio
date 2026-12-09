@@ -77,6 +77,20 @@ describe('DoseScheduler', () => {
     });
   });
 
+  it('logs how late each notification left, without clinical data', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    clock.set(new Date('2026-12-08T12:00:00.850Z'));
+    dispatch.batches.push([due('d1'), { ...due('d2'), first: false }]);
+    await scheduler.dispatchDue();
+
+    const entries = log.mock.calls.map(([entry]) => entry as Record<string, unknown>);
+    expect(entries).toEqual([
+      { doseId: 'd1', first: true, devices: 1, delayMs: 850 },
+      { doseId: 'd2', first: false, devices: 1, delayMs: 850 },
+    ]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/Amoxicilina|Faringitis|cápsula/);
+  });
+
   it('keeps claiming while full batches come back', async () => {
     dispatch.batches.push(
       Array.from({ length: DISPATCH_BATCH }, (_, i) => due(`a${i}`)),

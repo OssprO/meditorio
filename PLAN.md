@@ -104,7 +104,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - [x] GitHub: secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` y `DEPLOY_KNOWN_HOSTS`, variable `APP_URL` y entorno `production` (`docs/DESPLIEGUE.md` §5).
 - [x] Un teléfono Android con Chrome.
 
-### Hito 1 — Monorepo, Docker, esquema y CI/CD ✅ (rama `feat/hito-1`)
+### Hito 1 — Monorepo, Docker, esquema y CI/CD ✅ (v1.0.0)
 
 - pnpm workspaces: `apps/web` (Angular 22 + Tailwind 4, zoneless), `apps/api` (Nest 12, ESM), `libs/shared/contracts`, `libs/shared/schedule-engine` y `tools/release` (copiado de DepAdmin).
 - ESLint (typescript-eslint + angular-eslint, con OnPush y signals obligatorios), Prettier, TypeScript estricto, husky, commitlint y lint-staged.
@@ -127,7 +127,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Demo:** `docker compose up -d --build` levanta todo en `http://localhost:8064`; la PWA muestra la versión que reporta `/api/health`.
 - **Cierra:** criterio 6 (stack con un solo comando).
 
-### Hito 2 — Autenticación + motor de cronogramas ✅ (rama `feat/hito-2`)
+### Hito 2 — Autenticación + motor de cronogramas ✅ (v1.1.0)
 
 - `AuthModule`/`UsersModule` (capas `domain` / `application` / `infrastructure` / `http`, como DepAdmin):
   - register (con zona horaria; entra de inmediato), login, refresh (rotación + detección de reutilización + gracia de 30 s), logout, `GET /auth/me`, `PATCH /users/me`.
@@ -152,7 +152,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Pruebas de la API:** unitarias de los casos de uso con dobles en memoria (100 %) e integración HTTP contra Postgres 18: cabeceras de la cookie, rotación, reutilización, dos refresh simultáneos con el mismo token, logout, perfil y límites de intentos.
 - **Cierra (lógica):** criterio 1.
 
-### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real (rama `feat/hito-3`; falta la validación en el teléfono)
+### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real ✅ (v1.1.0; falta la validación en el teléfono, `docs/acceptance.md`)
 
 - `ScheduleGeneratorService` (`ScheduleGenerator`): el motor con la zona del usuario, leída al crear o editar.
 - `TreatmentsModule`:
@@ -179,7 +179,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Pendiente: despliegue real y validación en el teléfono** (`docs/DESPLIEGUE.md` §6, «Los avisos en el teléfono»): registrar `Notification.maxActions`, instalar la PWA, recibir el push con la app cerrada y probar «Tomada» y «Posponer» desde la notificación.
 - **Cierra:** criterios 2, 3 y 5 (backend); la parte backend del 4.
 
-### Hito 4 — Frontend PWA completo (rama `feat/hito-4`; falta probarlo en el teléfono)
+### Hito 4 — Frontend PWA completo ✅ (v1.1.0; falta probarlo en el teléfono, `docs/acceptance.md`)
 
 **Hecho:**
 
@@ -243,7 +243,9 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
   - **Playwright E2E**: registro → crear tratamiento mixto → ver Hoy → tomar/posponer.
 - **Cierra:** criterio 4 completo; experiencia completa de los criterios 1 y 5.
 
-### Hito 5 — Producción, verificación en Android y checklist (≈1–2 días)
+### Hito 5 — Producción, verificación en Android y checklist (rama `feat/hito-5`; falta la aceptación en el teléfono)
+
+**Plan original:**
 
 - Endurecimiento:
   - el `?t=` de las URLs de acciones no se escribe en los access logs (formato de log sin query string en ambos Nginx);
@@ -252,14 +254,39 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
   - logs estructurados (pino);
   - backup diario de Postgres (`pg_dump` con cron en el host o un contenedor) con retención.
 - Lighthouse PWA/performance en móvil; prueba de actualización del SW (nueva versión → aviso «Actualizar»).
-- **Prueba de aceptación en Android**, con resultados registrados en `docs/acceptance.md`:
-  - [ ] 1. Tratamiento con 5 medicamentos mixtos: conteo exacto de tomas y `endAt` correcto.
-  - [ ] 2. PWA instalada, suscripción y push de prueba con la app cerrada.
-  - [ ] 3. Push en el minuto exacto de `effectiveAt` (medir el retraso real).
-  - [ ] 4. Posponer 10 min (notificación y app): vuelve a avisar a los 10 min y las siguientes tomas no cambian.
-  - [ ] 5. Tomada u Omitir: no vuelve a avisar y el progreso se actualiza.
-  - [ ] 6. `docker compose up -d --build` levanta todo.
+- **Prueba de aceptación en Android**, con resultados registrados en `docs/acceptance.md` (los 6 puntos).
 - `README.md`: desarrollo local, variables, despliegue, rotación de VAPID y restauración del backup.
+
+**Hecho:**
+
+- **Ya desde el Hito 1:**
+  - logs sin query string en ambos nginx;
+  - CSP y cabeceras de seguridad;
+  - gzip y caché inmutable;
+  - límites de body (1 MB en nginx, 100 KB en la API);
+  - pino con redacción;
+  - `backup.sh` con restic, B2 y retención de 14 copias diarias, 8 semanales y 12 mensuales.
+- **Brotli: no.** La imagen oficial de nginx no trae el módulo, y gzip basta para el tamaño de la app. No vale una imagen propia.
+- **Aviso «Hay una versión nueva · Actualizar»** (`AppUpdates`):
+  - comprueba al volver a primer plano y cada hora;
+  - nunca recarga solo;
+  - recarga ante un estado irrecuperable del SW.
+  - Probado de verdad sobre el build de Docker, de v1 a v2.
+- **Rotación de VAPID** sin intervención:
+  - la API borra las suscripciones que responden 403 (llave anterior);
+  - la PWA reemplaza la suya con la llave nueva al abrirse, sin pedir permiso otra vez.
+- **Aviso de privacidad** (`/privacidad`), enlazado desde Entrar, Crear cuenta y Perfil. Dice que los respaldos conservan los datos hasta un año.
+- **Borrar la cuenta:**
+  - `DELETE /api/users/me` pide la contraseña (403 `WRONG_PASSWORD` si no coincide), tiene el mismo límite que el login y borra todo en cascada;
+  - en Perfil, «Borrar mi cuenta» con confirmación.
+- **Log `Dose notification sent`** con `delayMs` por aviso, sin datos clínicos, para medir el retraso real (aceptación 3).
+- **E2E de aceptación 1:** 5 medicamentos mixtos, 85 tomas, fin el dom 24 ene 2027, 20:00. También E2E de privacidad y de borrado de cuenta.
+- **Comprobado en local:**
+  - `docker compose up -d --build` desde cero (aceptación 6);
+  - instalable sin errores;
+  - Lighthouse con los resultados en `docs/acceptance.md`;
+  - restauración con `pg_restore` y `restic dump`.
+- **README:** variables, rotación de VAPID y restauración del respaldo. `robots.txt` que bloquea todo.
 
 **Estimación total:** ≈ 13–18 días de trabajo efectivo.
 

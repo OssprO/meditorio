@@ -25,6 +25,8 @@ export interface UserRepository {
   create(user: NewUser): Promise<User | null>;
   /** Null when there is no such user. */
   update(id: string, changes: ProfileChanges): Promise<User | null>;
+  /** Deletes the user and, by cascade, every row that belongs to them. */
+  delete(id: string): Promise<void>;
 }
 
 export const USER_REPOSITORY = Symbol('UserRepository');

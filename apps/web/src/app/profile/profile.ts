@@ -8,7 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit } from '@angular/forms/signals';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { type HealthResponse, ScheduleMode } from '@meditorio/contracts';
 import { Api } from '../core/api/api';
 import { errorMessage } from '../core/api/errors';
@@ -30,7 +30,7 @@ function timeZones(current: string): string[] {
 
 @Component({
   selector: 'app-profile',
-  imports: [FormField, FieldErrors],
+  imports: [FormField, FieldErrors, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1 class="mb-4 text-3xl font-bold text-brand-900">Perfil</h1>
@@ -144,6 +144,66 @@ function timeZones(current: string): string[] {
     <button class="btn-danger w-full" type="button" [disabled]="busy()" (click)="signOut()">
       Cerrar sesión
     </button>
+
+    <div class="mt-6 flex flex-wrap justify-between gap-2 text-sm">
+      <a
+        class="inline-flex min-h-12 items-center text-slate-600 underline"
+        routerLink="/privacidad"
+      >
+        Aviso de privacidad
+      </a>
+      <button
+        class="inline-flex min-h-12 items-center font-semibold text-red-700 underline"
+        type="button"
+        [disabled]="busy()"
+        (click)="askToDelete()"
+      >
+        Borrar mi cuenta
+      </button>
+    </div>
+
+    @if (deleting()) {
+      <div
+        class="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/50 p-4 sm:items-center"
+      >
+        <form
+          class="w-full max-w-md space-y-4 rounded-3xl bg-white p-6 shadow-xl"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-title"
+          aria-describedby="delete-text"
+          novalidate
+          (submit)="$event.preventDefault(); deleteAccount()"
+        >
+          <h2 id="delete-title" class="text-xl font-bold">¿Borrar tu cuenta?</h2>
+          <p id="delete-text" class="text-slate-700">
+            Se borran para siempre tus tratamientos, tus tomas y tus dispositivos. No se puede
+            deshacer.
+          </p>
+          <label class="block">
+            <span class="label">Escribe tu contraseña para confirmar</span>
+            <input
+              class="input"
+              type="password"
+              autocomplete="current-password"
+              [value]="password()"
+              (input)="password.set($any($event.target).value)"
+            />
+          </label>
+          @if (deleteError(); as message) {
+            <p class="rounded-xl bg-red-50 p-3 text-red-900" role="alert">{{ message }}</p>
+          }
+          <div class="grid gap-3">
+            <button class="btn-danger" type="submit" [disabled]="busy() || !password()">
+              {{ busy() ? 'Borrando…' : 'Sí, borrar mi cuenta' }}
+            </button>
+            <button class="btn-secondary" type="button" (click)="deleting.set(false)">
+              No, conservarla
+            </button>
+          </div>
+        </form>
+      </div>
+    }
   `,
 })
 export class Profile {
@@ -155,6 +215,9 @@ export class Profile {
 
   protected readonly maxActions = maxActions;
   protected readonly busy = signal(false);
+  protected readonly deleting = signal(false);
+  protected readonly password = signal('');
+  protected readonly deleteError = signal<string | null>(null);
   protected readonly zones = timeZones(this.session.user()?.timezone ?? 'UTC');
 
   private readonly model = signal({
@@ -260,6 +323,29 @@ export class Profile {
       await this.session.signOut().catch(() => undefined);
       await this.router.navigateByUrl('/login');
     });
+  }
+
+  protected askToDelete(): void {
+    this.password.set('');
+    this.deleteError.set(null);
+    this.deleting.set(true);
+  }
+
+  /** The API deletes the devices too; this browser only has to drop its subscription. */
+  protected async deleteAccount(): Promise<void> {
+    this.busy.set(true);
+    this.deleteError.set(null);
+    try {
+      await this.api.deleteAccount(this.password());
+    } catch (error) {
+      this.deleteError.set(errorMessage(error));
+      this.busy.set(false);
+      return;
+    }
+    await this.push.forget();
+    this.session.expire();
+    this.busy.set(false);
+    await this.router.navigateByUrl('/login?deleted=1');
   }
 
   private async run(task: () => Promise<void>): Promise<void> {

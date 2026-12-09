@@ -82,6 +82,11 @@ export class InMemoryUsers implements UserRepository {
     this.rows.set(id, updated);
     return Promise.resolve(updated);
   }
+
+  delete(id: string): Promise<void> {
+    this.rows.delete(id);
+    return Promise.resolve();
+  }
 }
 
 export class InMemoryRefreshTokens implements RefreshTokenRepository {

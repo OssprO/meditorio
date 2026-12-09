@@ -9,7 +9,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const api = resolve(root, 'apps/api');
-const port = process.env.E2E_API_PORT ?? '3100';
+const port = process.env.E2E_API_PORT ?? '3164';
 
 const container = await new PostgreSqlContainer('postgres:18-alpine').start();
 const databaseUrl = container.getConnectionUri();

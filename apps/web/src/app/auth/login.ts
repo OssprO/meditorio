@@ -14,6 +14,11 @@ import { Brand } from './brand';
   template: `
     <main class="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-8 p-6">
       <app-brand />
+      @if (deleted()) {
+        <p class="rounded-xl bg-brand-50 p-3 text-brand-900" role="status">
+          Tu cuenta y todos sus datos se borraron.
+        </p>
+      }
       <form class="space-y-4" novalidate (submit)="$event.preventDefault(); signIn()">
         <h2 class="text-xl font-semibold">Entrar</h2>
         <label class="block">
@@ -42,6 +47,12 @@ import { Brand } from './brand';
         ¿No tienes cuenta?
         <a class="font-semibold text-brand-800 underline" routerLink="/register">Crea una</a>
       </p>
+      <a
+        class="mx-auto inline-flex min-h-12 items-center text-sm text-slate-600 underline"
+        routerLink="/privacidad"
+      >
+        Aviso de privacidad
+      </a>
     </main>
   `,
 })
@@ -51,6 +62,8 @@ export class Login {
 
   /** Where to go after signing in (`?next=`), set by the guard. */
   readonly next = input<string>();
+  /** Set after «Borrar mi cuenta» (`?deleted=1`). */
+  readonly deleted = input<string>();
 
   private readonly model = signal({ email: '', password: '' });
   protected readonly credentials = form(this.model, (path) => {

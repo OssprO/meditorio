@@ -47,6 +47,11 @@ export class PrismaUserRepository implements UserRepository {
       throw error;
     }
   }
+
+  async delete(id: string): Promise<void> {
+    // Sessions, devices, treatments, medications and doses go with it (onDelete: Cascade).
+    await this.prisma.user.deleteMany({ where: { id } });
+  }
 }
 
 function isUniqueViolation(error: unknown): boolean {

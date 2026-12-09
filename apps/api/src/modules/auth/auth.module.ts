@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { UsersModule } from '../users/users.module.js';
+import { DeleteAccount } from './application/delete-account.js';
 import { PurgeExpiredSessions } from './application/purge-expired-sessions.js';
 import { RefreshSession } from './application/refresh-session.js';
 import { Register } from './application/register.js';
@@ -13,6 +14,7 @@ import {
   REFRESH_TOKEN_REPOSITORY,
   SECRET_GENERATOR,
 } from './domain/ports.js';
+import { AccountController } from './http/account.controller.js';
 import { AccessTokenGuard } from './http/access-token.guard.js';
 import { AuthController } from './http/auth.controller.js';
 import { LoginThrottlerGuard } from './http/login-throttler.guard.js';
@@ -24,12 +26,13 @@ import { SessionJobs } from './jobs/session.jobs.js';
 
 @Module({
   imports: [UsersModule],
-  controllers: [AuthController],
+  controllers: [AuthController, AccountController],
   providers: [
     Register,
     SignIn,
     RefreshSession,
     SignOut,
+    DeleteAccount,
     SessionIssuer,
     PurgeExpiredSessions,
     SessionJobs,

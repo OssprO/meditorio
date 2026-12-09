@@ -166,4 +166,58 @@ describe('auth over HTTP', () => {
     await http().patch('/api/users/me').set(auth).send({}).expect(400);
     await http().patch('/api/users/me').send({ name: 'Bea' }).expect(401);
   });
+
+  it('deletes the account and everything in it, only with the password', async () => {
+    const { accessToken, cookie, user } = await registered();
+    const auth = { Authorization: `Bearer ${accessToken}` };
+    await http()
+      .post('/api/treatments')
+      .set(auth)
+      .send({
+        diagnosisName: 'Gripe',
+        startAt: '2026-12-08T08:00:00Z',
+        medications: [
+          {
+            name: 'Paracetamol',
+            dosage: '1 tableta',
+            scheduleMode: 'INTERVAL',
+            firstDoseAt: '2026-12-08T08:00:00Z',
+            intervalHours: 8,
+            durationDays: 2,
+          },
+        ],
+      })
+      .expect(201);
+    await prisma.pushSubscription.create({
+      data: { userId: user.id, endpoint: 'https://push.example/1', p256dh: 'p', auth: 'a' },
+    });
+
+    const wrong = await http()
+      .delete('/api/users/me')
+      .set(auth)
+      .send({ password: 'wrong horse' })
+      .expect(403);
+    expect(wrong.body).toMatchObject({ code: 'WRONG_PASSWORD' });
+    await http().delete('/api/users/me').set(auth).send({}).expect(400);
+    expect(await prisma.user.count()).toBe(1);
+
+    const deleted = await http()
+      .delete('/api/users/me')
+      .set(auth)
+      .send({ password: ana.password })
+      .expect(204);
+    expect(String(deleted.headers['set-cookie'])).toContain('meditorio_refresh=;');
+
+    const left = await Promise.all([
+      prisma.user.count(),
+      prisma.refreshToken.count(),
+      prisma.pushSubscription.count(),
+      prisma.treatment.count(),
+      prisma.medication.count(),
+      prisma.doseEvent.count(),
+    ]);
+    expect(left).toEqual([0, 0, 0, 0, 0, 0]);
+    await http().post('/api/auth/refresh').set('Cookie', cookie).expect(401);
+    await http().get('/api/auth/me').set(auth).expect(401);
+  });
 });
