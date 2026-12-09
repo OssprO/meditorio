@@ -5,18 +5,20 @@ import { Subscriptions } from './subscriptions.js';
 
 describe('Subscriptions', () => {
   const phone = { endpoint: 'https://push.example/phone', p256dh: 'k', auth: 'a', userAgent: 'UA' };
+  let clock: FakeClock;
   let repository: InMemorySubscriptions;
   let sender: FakePushSender;
   let subscriptions: Subscriptions;
 
   beforeEach(() => {
-    repository = new InMemorySubscriptions();
+    clock = new FakeClock();
+    repository = new InMemorySubscriptions(clock);
     sender = new FakePushSender();
     subscriptions = new Subscriptions(
       repository,
       sender,
       new PushNotifier(repository, sender),
-      new FakeClock(),
+      clock,
     );
   });
 
@@ -33,6 +35,28 @@ describe('Subscriptions', () => {
     expect(await repository.listForUser('u2')).toHaveLength(1);
     await subscriptions.unsubscribe('u2', phone.endpoint);
     expect(repository.rows.size).toBe(0);
+  });
+
+  it('lists the devices without their endpoints, the latest first, and removes your own', async () => {
+    const laptop = { ...phone, endpoint: 'https://push.example/laptop', userAgent: null };
+    const phoneId = await subscriptions.subscribe('u1', phone);
+    clock.advance(60_000);
+    const laptopId = await subscriptions.subscribe('u1', laptop);
+    await expect(subscriptions.subscribe('u1', phone)).resolves.toBe(phoneId);
+
+    const devices = await subscriptions.devices('u1');
+    expect(devices.map((device) => device.id)).toEqual([phoneId, laptopId]);
+    expect(devices[0]).toEqual({
+      id: phoneId,
+      userAgent: 'UA',
+      createdAt: new Date('2026-12-08T12:00:00Z'),
+      updatedAt: new Date('2026-12-08T12:01:00Z'),
+    });
+
+    await subscriptions.removeDevice('u2', phoneId);
+    expect(await subscriptions.devices('u1')).toHaveLength(2);
+    await subscriptions.removeDevice('u1', phoneId);
+    expect((await subscriptions.devices('u1')).map((device) => device.id)).toEqual([laptopId]);
   });
 
   it('sends a test notification to every device', async () => {

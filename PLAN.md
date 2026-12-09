@@ -179,7 +179,37 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Pendiente: despliegue real y validación en el teléfono** (`docs/DESPLIEGUE.md` §6, «Los avisos en el teléfono»): registrar `Notification.maxActions`, instalar la PWA, recibir el push con la app cerrada y probar «Tomada» y «Posponer» desde la notificación.
 - **Cierra:** criterios 2, 3 y 5 (backend); la parte backend del 4.
 
-### Hito 4 — Frontend PWA completo (≈5–7 días)
+### Hito 4 — Frontend PWA completo (rama `feat/hito-4`; falta probarlo en el teléfono)
+
+**Hecho:**
+
+- Rutas: `/login`, `/register`, `/today`, `/treatments`, `/treatments/new`, `/treatments/:id`, `/treatments/:id/edit` y `/profile`, con una barra inferior (Hoy, Tratamientos, Perfil).
+- Sesión (`Session`):
+  - el access token vive solo en memoria;
+  - se restaura al arrancar (`provideAppInitializer`);
+  - se renueva 1 min antes de vencer;
+  - una sola renovación a la vez: una promesa compartida por pestaña y `navigator.locks` entre pestañas.
+  - Sus llamadas usan `HttpBackend`, así que un 401 nunca vuelve a entrar al interceptor.
+- Interceptor: ante un 401, renueva la sesión una vez y reintenta; si no puede, manda a `/login`.
+- Formularios con **Signal Forms**, estables (`@publicApi 22.0`).
+- El wizard convierte las horas locales con la zona **del perfil** (Luxon) y muestra la vista previa con `generateDoses`.
+- Hoy:
+  - cada tap se aplica al instante y se deshace si la API lo rechaza;
+  - una respuesta que salió antes del tap no lo deshace;
+  - se recarga con cada push, con cada clic en una notificación y al volver a la pestaña;
+  - «+10 min» solo aparece en las tomas que ya tocan.
+- API nueva:
+  - `GET /api/notifications/subscriptions`: dispositivos sin su endpoint;
+  - `DELETE /api/notifications/subscriptions/:id`;
+  - `POST /api/notifications/subscriptions` responde `{id}`, y la PWA vuelve a registrar el dispositivo en cada arranque.
+- El laboratorio de avisos del Hito 3 pasó a **Perfil**: probar notificación, toma de prueba en 2 min y «Detalles técnicos».
+- E2E con Playwright en `apps/e2e`, con `pnpm test:e2e`. Corre local y necesita Docker. Levanta:
+  - PostgreSQL 18 con Testcontainers;
+  - la API compilada;
+  - `ng serve`.
+  - Todavía no corre en CI.
+
+**Plan original:**
 
 - Infraestructura:
   - App zoneless; `provideServiceWorker`.

@@ -1,4 +1,9 @@
-import type { TestNotificationResponse, VapidPublicKeyResponse } from '@meditorio/contracts';
+import type {
+  PushDeviceDto,
+  PushSubscriptionResponse,
+  TestNotificationResponse,
+  VapidPublicKeyResponse,
+} from '@meditorio/contracts';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -41,10 +46,13 @@ describe('push subscriptions over HTTP', () => {
         .set(auth)
         .set('User-Agent', 'Chrome Android')
         .send(phone)
-        .expect(204);
+        .expect(200);
 
-    await subscribe(ana.auth);
-    await subscribe(ana.auth);
+    const first = await subscribe(ana.auth);
+    const again = await subscribe(ana.auth);
+    expect((again.body as PushSubscriptionResponse).id).toBe(
+      (first.body as PushSubscriptionResponse).id,
+    );
     expect(await prisma.pushSubscription.findMany()).toMatchObject([
       { userId: ana.userId, endpoint: phone.endpoint, userAgent: 'Chrome Android' },
     ]);
@@ -61,6 +69,36 @@ describe('push subscriptions over HTTP', () => {
     await remove(ana.auth);
     expect(await prisma.pushSubscription.count()).toBe(1);
     await remove(bea.auth);
+    expect(await prisma.pushSubscription.count()).toBe(0);
+  });
+
+  it('lists the devices without their endpoints and removes one by id', async () => {
+    const ana = await signUp(app, 'ana@example.com');
+    const bea = await signUp(app, 'bea@example.com');
+    const subscribed = await http()
+      .post('/api/notifications/subscriptions')
+      .set(ana.auth)
+      .set('User-Agent', 'Chrome Android')
+      .send(phone)
+      .expect(200);
+    const { id } = subscribed.body as PushSubscriptionResponse;
+
+    const listed = await http().get('/api/notifications/subscriptions').set(ana.auth).expect(200);
+    const devices = listed.body as PushDeviceDto[];
+    expect(devices).toEqual([
+      {
+        id,
+        userAgent: 'Chrome Android',
+        createdAt: devices[0]?.createdAt,
+        updatedAt: devices[0]?.updatedAt,
+      },
+    ]);
+    expect(JSON.stringify(devices)).not.toContain(phone.endpoint);
+
+    await http().delete(`/api/notifications/subscriptions/${id}`).set(bea.auth).expect(204);
+    expect(await prisma.pushSubscription.count()).toBe(1);
+    await http().delete('/api/notifications/subscriptions/not-a-uuid').set(ana.auth).expect(400);
+    await http().delete(`/api/notifications/subscriptions/${id}`).set(ana.auth).expect(204);
     expect(await prisma.pushSubscription.count()).toBe(0);
   });
 
