@@ -68,7 +68,7 @@ Con el teléfono bloqueado, Android a veces muestra el aviso hasta que se desblo
 3. En el detalle del tratamiento, las tomas siguientes conservan su hora original.
 
 - [x] Desde la notificación, 2026-12-09: pospuesta a las 17:17 desde el aviso; volvió a avisar a las 17:27.
-- [ ] Desde la app: …
+- [x] Desde la app, 2026-12-09: **+10 min** en Hoy; volvió a avisar a los 10 minutos.
 
 ## 5. Tomada u Omitir: no vuelve a avisar y el progreso se actualiza
 
@@ -78,7 +78,7 @@ Con el teléfono bloqueado, Android a veces muestra el aviso hasta que se desblo
 2. En otra toma, toca **Omitir** en Hoy: tampoco vuelve a avisar.
 
 - [x] Tomada, 2026-12-09: en el aviso de las 17:27; no volvió a avisar.
-- [ ] Omitir: …
+- [x] Omitir, 2026-12-09: desde Hoy, en el aviso que volvió; no volvió a avisar.
 
 ## 6. `docker compose up -d --build` levanta todo
 
@@ -99,11 +99,13 @@ Con el teléfono bloqueado, Android a veces muestra el aviso hasta que se desblo
 - **Instalable:** Chrome no reporta errores de instalación ni de manifiesto (`Page.getInstallabilityErrors`). Lighthouse 13 ya no tiene la categoría PWA.
 - **Lighthouse 13.7, móvil, `/login`** (la única pantalla sin sesión):
 
-  | Categoría        | Puntos |
-  | ---------------- | ------ |
-  | Rendimiento      | 71–73  |
-  | Accesibilidad    | 100    |
-  | Buenas prácticas | 96     |
-  - Rendimiento: FCP y LCP de 0.8 s, CLS de 0 y TBT de 1.7–2.5 s. El TBT es casi todo la evaluación del bundle de Angular. En las tres corridas Lighthouse advirtió que el CPU de la computadora de prueba es más lento de lo que espera (índice 318–450; _«The tested device appears to have a slower CPU than Lighthouse expects»_). Encima de eso aplica 4× de lentitud, así que el TBT sale inflado. La medición que cuenta es la de producción: PageSpeed Insights sobre `https://meditorio.osspro.site/login`, o Lighthouse en Chrome desde el teléfono.
+  | Categoría        | Producción (PageSpeed, 2026-12-09) | Local (Docker) |
+  | ---------------- | ---------------------------------- | -------------- |
+  | Rendimiento      | **99**                             | 71–73          |
+  | Accesibilidad    | **100**                            | 100            |
+  | Buenas prácticas | **96**                             | 96             |
+  | SEO              | 66 (a propósito)                   | —              |
+  - **Producción** (PageSpeed Insights, Moto G Power emulado, 4G lenta): FCP 0.9 s, LCP 2.0 s, TBT 0 ms, CLS 0 y Speed Index 1.3 s. Lo único que sugiere con ahorro es HTTP/2: el virtual host del VPS sirve HTTP/1.1 (unos 300 ms estimados). Es opcional y está fuera del repositorio (`http2 on;` en el `server` de nginx del VPS).
+  - **Local:** el TBT salió en 1.7–2.5 s porque Lighthouse advirtió que el CPU de la computadora de prueba es más lento de lo que espera (índice 318–450) y encima aplica 4× de lentitud. La medición que cuenta es la de producción.
   - Buenas prácticas: solo marca el 401 de `/api/auth/refresh` en la consola cuando no hay sesión, que es lo esperado.
-  - SEO: sale bajo a propósito, por el `noindex` y el `robots.txt` que bloquea todo, porque son datos de salud.
+  - SEO: sale bajo a propósito, por el `noindex`, el `X-Robots-Tag` y el `robots.txt` que bloquea todo, porque son datos de salud.
