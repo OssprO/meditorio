@@ -22,6 +22,7 @@ import type { DoseDispatchRepository, DueDose } from '../modules/doses/domain/no
 import type {
   NewSubscription,
   PushDelivery,
+  PushDevice,
   PushResult,
   PushSender,
   PushSubscriptionRepository,
@@ -298,19 +299,52 @@ export class FakeDispatch implements DoseDispatchRepository {
 }
 
 export class InMemorySubscriptions implements PushSubscriptionRepository {
-  readonly rows = new Map<string, StoredSubscription & { userId: string }>();
+  readonly rows = new Map<
+    string,
+    StoredSubscription & {
+      userId: string;
+      userAgent: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }
+  >();
 
-  save(userId: string, subscription: NewSubscription): Promise<void> {
+  constructor(private readonly clock: { now(): Date } = { now: () => new Date() }) {}
+
+  save(userId: string, subscription: NewSubscription): Promise<string> {
     const existing = [...this.rows.values()].find((r) => r.endpoint === subscription.endpoint);
     const id = existing?.id ?? randomUUID();
+    const now = this.clock.now();
     this.rows.set(id, {
       id,
       userId,
       endpoint: subscription.endpoint,
       p256dh: subscription.p256dh,
       auth: subscription.auth,
+      userAgent: subscription.userAgent,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
     });
+    return Promise.resolve(id);
+  }
+
+  removeById(userId: string, id: string): Promise<void> {
+    if (this.rows.get(id)?.userId === userId) this.rows.delete(id);
     return Promise.resolve();
+  }
+
+  listDevices(userId: string): Promise<PushDevice[]> {
+    return Promise.resolve(
+      [...this.rows.values()]
+        .filter((row) => row.userId === userId)
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+        .map(({ id, userAgent, createdAt, updatedAt }) => ({
+          id,
+          userAgent,
+          createdAt,
+          updatedAt,
+        })),
+    );
   }
 
   remove(userId: string, endpoint: string): Promise<void> {

@@ -18,6 +18,24 @@ export const deletePushSubscriptionRequestSchema = z.object({
 });
 export type DeletePushSubscriptionRequest = z.input<typeof deletePushSubscriptionRequestSchema>;
 
+/** `POST /api/notifications/subscriptions`: the id this device has in the list below. */
+export interface PushSubscriptionResponse {
+  id: string;
+}
+
+/**
+ * `GET /api/notifications/subscriptions`: the user's devices with notifications on. The
+ * endpoint never leaves the server: whoever has it can message the device.
+ */
+export interface PushDeviceDto {
+  id: string;
+  /** The browser's User-Agent when it subscribed, to tell the devices apart. */
+  userAgent: string | null;
+  createdAt: string;
+  /** The last time the device subscribed again (each app start does). */
+  updatedAt: string;
+}
+
 export interface VapidPublicKeyResponse {
   publicKey: string;
 }

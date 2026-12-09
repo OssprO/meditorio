@@ -4,6 +4,7 @@ import { UnavailableError } from '../../../shared/errors.js';
 import {
   type NewSubscription,
   PUSH_SENDER,
+  type PushDevice,
   PUSH_SUBSCRIPTION_REPOSITORY,
   type PushSender,
   type PushSubscriptionRepository,
@@ -28,12 +29,22 @@ export class Subscriptions {
     return this.sender.publicKey;
   }
 
-  subscribe(userId: string, subscription: NewSubscription): Promise<void> {
+  /** Returns the device's id. */
+  subscribe(userId: string, subscription: NewSubscription): Promise<string> {
     return this.subscriptions.save(userId, subscription);
   }
 
   unsubscribe(userId: string, endpoint: string): Promise<void> {
     return this.subscriptions.remove(userId, endpoint);
+  }
+
+  /** From the profile: turns notifications off on another of the user's devices. */
+  removeDevice(userId: string, id: string): Promise<void> {
+    return this.subscriptions.removeById(userId, id);
+  }
+
+  devices(userId: string): Promise<PushDevice[]> {
+    return this.subscriptions.listDevices(userId);
   }
 
   /** «Probar notificación». Returns how many devices it went to. */

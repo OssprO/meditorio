@@ -23,3 +23,7 @@ apps/api/src/platform/prisma/generated/
 !.vscode/extensions.json
 .idea/
 .DS_Store
+
+# Playwright
+apps/e2e/test-results/
+apps/e2e/playwright-report/

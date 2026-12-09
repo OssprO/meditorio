@@ -188,12 +188,13 @@ Deben salir las cuatro variables con valores reales. Si falta alguna o tiene el 
 
 Después del despliegue, en el teléfono Android con Chrome:
 
-1. Abre `https://meditorio.osspro.site`, crea una cuenta y anota el número de **Botones máximos** que muestra la página.
+1. Abre `https://meditorio.osspro.site` y crea una cuenta.
 2. Menú de Chrome → **Instalar app**. Abre Meditorio desde el ícono.
-3. **Activar avisos en este teléfono** → permite las notificaciones.
+3. **Perfil** → **Activar avisos en este teléfono** → permite las notificaciones. En **Detalles técnicos** anota el número de **Botones máximos**.
 4. **Probar notificación**: debe llegar de inmediato.
 5. **Programar una toma de prueba en 2 minutos** y cierra la app por completo (también desde las apps recientes). El aviso debe llegar a esa hora, con la app cerrada.
-6. Toca **Posponer 10 min**: el aviso debe volver 10 minutos después. En ese, toca **Tomada**: ya no debe volver a avisar.
+6. Toca **Posponer 10 min**: el aviso debe volver 10 minutos después. En ese, toca **Tomada**: ya no debe volver a avisar, y en **Hoy** la toma aparece como tomada.
+7. Con la app abierta, espera el aviso de otra toma: además de la notificación, la app muestra la alerta con vibración y tono.
 
 ## 7. Respaldos
 

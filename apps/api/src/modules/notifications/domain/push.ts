@@ -16,12 +16,27 @@ export interface NewSubscription {
   readonly userAgent: string | null;
 }
 
+/** A subscription as the user sees it in their profile: no endpoint, no keys. */
+export interface PushDevice {
+  readonly id: string;
+  readonly userAgent: string | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
 export interface PushSubscriptionRepository {
-  /** By endpoint: a device signed in to another account now belongs to this one. */
-  save(userId: string, subscription: NewSubscription): Promise<void>;
+  /**
+   * By endpoint: a device signed in to another account now belongs to this one. Returns the
+   * subscription's id.
+   */
+  save(userId: string, subscription: NewSubscription): Promise<string>;
   /** Only the user's own; a missing one is fine. */
   remove(userId: string, endpoint: string): Promise<void>;
+  /** Only the user's own; a missing one is fine. */
+  removeById(userId: string, id: string): Promise<void>;
   listForUser(userId: string): Promise<StoredSubscription[]>;
+  /** Most recently subscribed first. */
+  listDevices(userId: string): Promise<PushDevice[]>;
   delete(id: string): Promise<void>;
 }
 
