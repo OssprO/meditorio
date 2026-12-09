@@ -135,6 +135,8 @@ export interface TreatmentRepository {
    * had, or null when the user has no such treatment.
    */
   cancel(userId: string, id: string, now: Date): Promise<TreatmentStatus | null>;
+  /** Deletes the treatment with its medications and doses. False when the user has no such one. */
+  delete(userId: string, id: string): Promise<boolean>;
 }
 
 export const TREATMENT_REPOSITORY = Symbol('TreatmentRepository');

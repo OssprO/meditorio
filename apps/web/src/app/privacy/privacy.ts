@@ -74,12 +74,13 @@ import { Session } from '../core/auth/session';
       </section>
 
       <section class="space-y-2">
-        <h2 class="text-xl font-semibold">Borrar tu cuenta</h2>
+        <h2 class="text-xl font-semibold">Borrar tus datos</h2>
         <p>
-          En <strong>Perfil → Borrar mi cuenta</strong>. Se borran al momento tu cuenta, tus
-          tratamientos, tus tomas y tus dispositivos. Las copias de respaldo que ya existían los
-          conservan hasta que caducan (como máximo un año); no se usan para nada más que recuperar
-          el servicio.
+          Un tratamiento suelto se borra desde su detalle, con <strong>Borrar tratamiento</strong>.
+          Toda la cuenta, en <strong>Perfil → Borrar mi cuenta</strong>. Se borran al momento tu
+          cuenta, tus tratamientos, tus tomas y tus dispositivos. Las copias de respaldo que ya
+          existían los conservan hasta que caducan (como máximo un año); no se usan para nada más
+          que recuperar el servicio.
         </p>
       </section>
 

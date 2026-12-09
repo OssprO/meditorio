@@ -84,6 +84,14 @@ export class Treatments {
     }
     return this.get(userId, id);
   }
+
+  /**
+   * Gone for good, in any status: a test treatment or one entered by mistake. Its doses go
+   * with it, so the scheduler never notifies them again.
+   */
+  async delete(userId: string, id: string): Promise<void> {
+    if (!(await this.treatments.delete(userId, id))) throw notFound();
+  }
 }
 
 function notFound(): NotFoundError {
