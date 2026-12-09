@@ -40,6 +40,10 @@ export class Api {
     return firstValueFrom(this.http.patch<TreatmentDto>(`/api/treatments/${id}/cancel`, {}));
   }
 
+  deleteTreatment(id: string): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`/api/treatments/${id}`));
+  }
+
   actOnDose(id: string, action: DoseAction): Promise<DoseDto> {
     return firstValueFrom(this.http.post<DoseDto>(`/api/doses/${id}/${action}`, {}));
   }

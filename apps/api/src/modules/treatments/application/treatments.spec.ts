@@ -56,6 +56,9 @@ class StubTreatments implements TreatmentRepository {
   cancel(): Promise<TreatmentStatus | null> {
     return Promise.resolve(this.statusBeforeCancel);
   }
+  delete(_userId: string, id: string): Promise<boolean> {
+    return Promise.resolve(this.stored.delete(id));
+  }
 }
 
 describe('Treatments', () => {
@@ -142,5 +145,14 @@ describe('Treatments', () => {
     });
     repository.statusBeforeCancel = null;
     await expect(treatments.cancel(userId, 't1')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('deletes a treatment once, then answers 404', async () => {
+    await expect(treatments.delete(userId, 't1')).resolves.toBeUndefined();
+    expect(repository.stored.has('t1')).toBe(false);
+    await expect(treatments.delete(userId, 't1')).rejects.toMatchObject({
+      code: 'TREATMENT_NOT_FOUND',
+      status: 404,
+    });
   });
 });

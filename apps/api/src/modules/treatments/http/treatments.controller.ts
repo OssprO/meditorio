@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   createTreatmentRequestSchema,
   listTreatmentsQuerySchema,
@@ -62,5 +73,12 @@ export class TreatmentsController {
     @Param('id', idPipe) id: string,
   ): Promise<TreatmentDto> {
     return toTreatmentDto(await this.treatments.cancel(user.id, id));
+  }
+
+  /** With its medications and doses, in any status. */
+  @Delete(':id')
+  @HttpCode(204)
+  async delete(@CurrentUser() user: AuthUser, @Param('id', idPipe) id: string): Promise<void> {
+    await this.treatments.delete(user.id, id);
   }
 }

@@ -279,6 +279,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Borrar la cuenta:**
   - `DELETE /api/users/me` pide la contraseña (403 `WRONG_PASSWORD` si no coincide), tiene el mismo límite que el login y borra todo en cascada;
   - en Perfil, «Borrar mi cuenta» con confirmación.
+- **Borrar un tratamiento** (`DELETE /treatments/:id`), en cualquier estado, desde su detalle y con confirmación. Así se quitan los tratamientos de «Programar una toma de prueba» y los capturados por error.
 - **Log `Dose notification sent`** con `delayMs` por aviso, sin datos clínicos, para medir el retraso real (aceptación 3).
 - **E2E de aceptación 1:** 5 medicamentos mixtos, 85 tomas, fin el dom 24 ene 2027, 20:00. También E2E de privacidad y de borrado de cuenta.
 - **Comprobado en local:**

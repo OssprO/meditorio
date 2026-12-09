@@ -74,7 +74,9 @@ test('a mixed treatment, from the wizard to taking and snoozing its doses', asyn
   await expect(page.getByText('1 de 55 tomas')).toBeVisible();
 });
 
-test('editing changes the schedule from now on', async ({ page }) => {
+test('editing changes the schedule from now on; cancelled, it can still be deleted', async ({
+  page,
+}) => {
   await register(page, 'Bea', uniqueEmail('bea'));
   await page.goto('/treatments/new');
   await page.getByLabel('Diagnóstico o motivo').fill('Gastritis');
@@ -100,4 +102,10 @@ test('editing changes the schedule from now on', async ({ page }) => {
   await page.getByRole('button', { name: 'Sí, cancelar' }).click();
   await expect(page.getByText('Cancelado', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Editar tratamiento' })).toBeHidden();
+
+  await page.getByRole('button', { name: 'Borrar tratamiento' }).click();
+  await page.getByRole('button', { name: 'Sí, borrar' }).click();
+  await expect(page.getByText('Tratamiento borrado.')).toBeVisible();
+  await expect(page).toHaveURL(/\/treatments$/);
+  await expect(page.getByText('Gastritis')).toBeHidden();
 });
