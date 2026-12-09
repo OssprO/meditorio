@@ -37,5 +37,7 @@ export interface RefreshTokenRepository {
    */
   rotate(rotated: RefreshToken, next: RefreshToken): Promise<boolean>;
   revokeFamily(familyId: string, at: Date): Promise<void>;
+  /** Deletes the tokens expired before `now`; they can no longer be used. Returns how many. */
+  deleteExpired(now: Date): Promise<number>;
 }
 export const REFRESH_TOKEN_REPOSITORY = Symbol('RefreshTokenRepository');

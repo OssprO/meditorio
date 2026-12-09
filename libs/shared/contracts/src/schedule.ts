@@ -12,9 +12,12 @@ export const localTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected a 24 h time such as 08:00');
 
+/** An instant as ISO 8601 with its offset: `2026-12-08T08:00:00-06:00` or `…Z`. */
+export const isoInstantSchema = z.iso.datetime({ offset: true });
+
 const common = {
-  /** The first dose, as an ISO instant with offset: `2026-12-08T08:00:00-06:00`. */
-  firstDoseAt: z.iso.datetime({ offset: true }),
+  /** The first dose. */
+  firstDoseAt: isoInstantSchema,
   durationDays: z.int().min(1).max(MAX_DURATION_DAYS),
 };
 

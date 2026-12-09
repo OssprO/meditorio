@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { UsersModule } from '../users/users.module.js';
+import { PurgeExpiredSessions } from './application/purge-expired-sessions.js';
 import { RefreshSession } from './application/refresh-session.js';
 import { Register } from './application/register.js';
 import { SessionIssuer } from './application/session-issuer.js';
@@ -19,6 +20,7 @@ import { Argon2PasswordHasher } from './infrastructure/argon2-password-hasher.js
 import { CryptoSecretGenerator } from './infrastructure/crypto-secret-generator.js';
 import { JoseAccessTokenService } from './infrastructure/jose-access-token.service.js';
 import { PrismaRefreshTokenRepository } from './infrastructure/prisma-refresh-token.repository.js';
+import { SessionJobs } from './jobs/session.jobs.js';
 
 @Module({
   imports: [UsersModule],
@@ -29,6 +31,8 @@ import { PrismaRefreshTokenRepository } from './infrastructure/prisma-refresh-to
     RefreshSession,
     SignOut,
     SessionIssuer,
+    PurgeExpiredSessions,
+    SessionJobs,
     LoginThrottlerGuard,
     { provide: PASSWORD_HASHER, useClass: Argon2PasswordHasher },
     { provide: ACCESS_TOKEN_SERVICE, useClass: JoseAccessTokenService },

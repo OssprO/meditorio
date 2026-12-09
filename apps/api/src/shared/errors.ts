@@ -42,3 +42,8 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   readonly status = 409;
 }
+
+/** 503: a feature the server is not configured for (push without VAPID keys). */
+export class UnavailableError extends AppError {
+  readonly status = 503;
+}

@@ -16,8 +16,10 @@
     "@angular/forms": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
+    "@angular/service-worker": "~22.3.2",
     "@meditorio/contracts": "workspace:*",
     "@meditorio/schedule-engine": "workspace:*",
+    "luxon": "^3.7.2",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -26,6 +28,7 @@
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
     "@tailwindcss/postcss": "^4.1.12",
+    "@types/luxon": "^3.7.6",
     "jsdom": "^31.0.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^4.1.12",
