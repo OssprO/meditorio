@@ -44,6 +44,11 @@ export class Api {
     return firstValueFrom(this.http.post<DoseDto>(`/api/doses/${id}/${action}`, {}));
   }
 
+  /** Erases the account and all its data; the password confirms it. */
+  deleteAccount(password: string): Promise<void> {
+    return firstValueFrom(this.http.delete<void>('/api/users/me', { body: { password } }));
+  }
+
   updateMe(body: UpdateMeRequest): Promise<UserDto> {
     return firstValueFrom(this.http.patch<UserDto>('/api/users/me', body));
   }

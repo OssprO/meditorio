@@ -69,6 +69,12 @@ export function browserTimeZone(): string {
         ¿Ya tienes cuenta?
         <a class="font-semibold text-brand-800 underline" routerLink="/login">Entra</a>
       </p>
+      <p class="text-center text-sm text-slate-600">
+        Qué guardamos y cómo borrarlo:
+        <a class="inline-flex min-h-12 items-center underline" routerLink="/privacidad">
+          aviso de privacidad
+        </a>
+      </p>
     </main>
   `,
 })

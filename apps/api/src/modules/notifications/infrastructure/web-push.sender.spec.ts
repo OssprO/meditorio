@@ -54,12 +54,13 @@ describe('WebPushSender', () => {
   it('reports gone subscriptions, and other failures without the endpoint', async () => {
     const sender = new WebPushSender(config(true));
     const payload = testNotificationPayload(new Date());
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     for (const status of [404, 410]) {
       send.mockRejectedValueOnce(new WebPushError('gone', status, {}, '', device.endpoint));
       await expect(sender.send(device, payload, delivery)).resolves.toBe('gone');
     }
+    expect(warn).not.toHaveBeenCalled();
 
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     send.mockRejectedValueOnce(new WebPushError('Server error', 500, {}, '', device.endpoint));
     await expect(sender.send(device, payload, delivery)).resolves.toBe('failed');
     expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-capability');
@@ -67,5 +68,16 @@ describe('WebPushSender', () => {
       status: 500,
       pushService: 'fcm.googleapis.com',
     });
+  });
+
+  it('drops subscriptions made with another VAPID key, and says so', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const sender = new WebPushSender(config(true));
+    send.mockRejectedValueOnce(new WebPushError('Forbidden', 403, {}, '', device.endpoint));
+    await expect(sender.send(device, testNotificationPayload(new Date()), delivery)).resolves.toBe(
+      'gone',
+    );
+    expect(warn.mock.calls[0]?.[0]).toMatchObject({ status: 403 });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-capability');
   });
 });

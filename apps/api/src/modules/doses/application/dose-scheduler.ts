@@ -78,12 +78,24 @@ export class DoseScheduler {
         take: await link(DoseAction.TAKE),
         snooze: await link(DoseAction.SNOOZE),
       });
-      await this.notifier.notify(dose.userId, payload, {
+      const devices = await this.notifier.notify(dose.userId, payload, {
         // Useless once the next reminder is due.
         ttlSeconds: REMINDER_INTERVAL_MINUTES * 60,
         urgency: 'high',
         topic: dose.id.replaceAll('-', ''),
       });
+      // How late the push service got it: from the dose's time (or this reminder's minute) to
+      // now. The acceptance test on the phone reads it (docs/acceptance.md). No clinical data.
+      const due = dose.first ? dose.effectiveAt : now;
+      this.logger.log(
+        {
+          doseId: dose.id,
+          first: dose.first,
+          devices,
+          delayMs: this.clock.now().getTime() - due.getTime(),
+        },
+        'Dose notification sent',
+      );
     } catch (error) {
       this.logger.error({ err: error, doseId: dose.id }, 'Dose notification failed');
     }

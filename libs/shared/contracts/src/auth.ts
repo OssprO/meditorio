@@ -47,6 +47,12 @@ export const updateMeRequestSchema = z
   });
 export type UpdateMeRequest = z.input<typeof updateMeRequestSchema>;
 
+/** `DELETE /users/me`: the password again, so a phone left unlocked cannot erase the account. */
+export const deleteAccountRequestSchema = z.object({
+  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+});
+export type DeleteAccountRequest = z.input<typeof deleteAccountRequestSchema>;
+
 /** The signed-in user, as every endpoint returns it. */
 export interface UserDto {
   id: string;

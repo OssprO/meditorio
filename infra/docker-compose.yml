@@ -53,7 +53,7 @@ services:
       DATABASE_URL: postgresql://meditorio:${POSTGRES_PASSWORD}@db:5432/meditorio
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       ACTION_TOKEN_SECRET: ${ACTION_TOKEN_SECRET:?set ACTION_TOKEN_SECRET in .env}
-      # Web Push (pnpm vapid:generate). Changing the pair drops every phone's subscription.
+      # Web Push (pnpm vapid:generate). Rotating the pair: README.md («Rotar las llaves VAPID»).
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?set VAPID_PUBLIC_KEY in .env}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?set VAPID_PRIVATE_KEY in .env}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@osspro.site}
