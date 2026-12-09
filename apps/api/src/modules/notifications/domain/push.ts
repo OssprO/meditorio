@@ -50,7 +50,10 @@ export interface PushDelivery {
   readonly topic?: string;
 }
 
-/** `gone`: the subscription no longer exists (404/410) and must be deleted. */
+/**
+ * `gone`: the subscription no longer exists (404/410) or was made with another VAPID key (403),
+ * and must be deleted.
+ */
 export type PushResult = 'sent' | 'gone' | 'failed';
 
 export interface PushSender {

@@ -3,8 +3,10 @@ import { defineConfig, devices } from '@playwright/test';
 // End-to-end: the PWA (ng serve) against the real API and PostgreSQL 18 (PLAN.md Hito 4).
 // `pnpm test:e2e` from the root; Docker must be running for the database container.
 
-const API_PORT = 3100;
-const WEB_PORT = 4300;
+// Meditorio's own ports (8064 in production), so another project's test servers on the usual
+// 3100/4300 never get in the way. Keep proxy.e2e.json in step with API_PORT.
+const API_PORT = 3164;
+const WEB_PORT = 4364;
 const ci = Boolean(process.env['CI']);
 
 export default defineConfig({
@@ -30,14 +32,16 @@ export default defineConfig({
       url: `http://localhost:${API_PORT}/api/health`,
       env: { E2E_API_PORT: String(API_PORT) },
       timeout: 180_000,
-      reuseExistingServer: !ci,
+      // Always our own server: a busy port fails loudly instead of testing someone else's app.
+      reuseExistingServer: false,
       stdout: 'pipe',
     },
     {
       command: `pnpm --filter @meditorio/web exec ng serve --port ${WEB_PORT} --proxy-config ../e2e/proxy.e2e.json`,
       url: `http://localhost:${WEB_PORT}`,
       timeout: 180_000,
-      reuseExistingServer: !ci,
+      // Always our own server: a busy port fails loudly instead of testing someone else's app.
+      reuseExistingServer: false,
     },
   ],
 });

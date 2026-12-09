@@ -15,6 +15,11 @@ export const routes: Routes = [
     loadComponent: () => import('./auth/register').then((m) => m.Register),
   },
   {
+    path: 'privacidad',
+    title: 'Aviso de privacidad · Meditorio',
+    loadComponent: () => import('./privacy/privacy').then((m) => m.Privacy),
+  },
+  {
     path: '',
     canActivate: [signedInGuard],
     canActivateChild: [signedInGuard],

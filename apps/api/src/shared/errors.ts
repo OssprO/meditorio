@@ -33,6 +33,11 @@ export class UnauthenticatedError extends AppError {
   readonly status = 401;
 }
 
+/** 403: the caller is known but may not do this (a wrong password when confirming). */
+export class ForbiddenError extends AppError {
+  readonly status = 403;
+}
+
 /** 404: it does not exist, or it is not the caller's (never reveal which). */
 export class NotFoundError extends AppError {
   readonly status = 404;

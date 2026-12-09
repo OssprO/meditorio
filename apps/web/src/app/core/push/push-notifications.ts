@@ -14,12 +14,30 @@ function currentPermission(): PermissionState {
   return globalThis.Notification?.permission ?? 'unsupported';
 }
 
+function base64UrlBytes(value: string): Uint8Array {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')), (char) =>
+    char.charCodeAt(0),
+  );
+}
+
+/** Whether the subscription was made with this VAPID public key (base64url, as the API sends it). */
+export function madeWithKey(subscription: PushSubscription, publicKey: string): boolean {
+  const own = subscription.options?.applicationServerKey;
+  if (!own) return true; // The browser does not say: assume it is current.
+  const expected = base64UrlBytes(publicKey);
+  const actual = new Uint8Array(own);
+  return actual.length === expected.length && actual.every((byte, i) => byte === expected[i]);
+}
+
 /**
  * This device's notifications (`SwPush`): the permission, the subscription and its row in the
  * API, plus what the service worker reports while the app is open.
  *
  * Every start registers the subscription again (it is an upsert): the push service may have
- * rotated it, or the device may now belong to whoever signed in last.
+ * rotated it, or the device may now belong to whoever signed in last. A subscription made with
+ * an old VAPID key (the server's pair was rotated) is replaced by one with the current key,
+ * without asking again: the permission stays granted.
  */
 @Injectable({ providedIn: 'root' })
 export class PushNotifications {
@@ -28,6 +46,8 @@ export class PushNotifications {
   private readonly session = inject(Session);
   private readonly subscription = toSignal(this.swPush.subscription, { initialValue: null });
   private registered: string | null = null;
+  private inflight: { endpoint: string; done: Promise<void> } | null = null;
+  private serverKey: Promise<string> | null = null;
 
   /** The service worker runs: production build over HTTPS (or localhost). */
   readonly supported = this.swPush.isEnabled;
@@ -68,8 +88,11 @@ export class PushNotifications {
     if (!this.supported) {
       throw new Error('Instala la app o ábrela desde su dirección segura para activar avisos.');
     }
-    const serverPublicKey = await this.api.vapidPublicKey();
+    const serverPublicKey = await this.publicKey();
     try {
+      // The browser refuses a second subscription with a different key.
+      const current = this.subscription();
+      if (current && !madeWithKey(current, serverPublicKey)) await this.dropOutdated(current);
       const subscription = await this.swPush.requestSubscription({ serverPublicKey });
       await this.register(subscription);
     } finally {
@@ -82,6 +105,13 @@ export class PushNotifications {
     const subscription = this.subscription();
     if (!subscription) return;
     await this.api.unsubscribe(subscription.endpoint).catch(() => undefined);
+    await this.swPush.unsubscribe().catch(() => undefined);
+    this.registered = null;
+    this.deviceId.set(null);
+  }
+
+  /** After the account is deleted (its rows went with it): only this browser's subscription. */
+  async forget(): Promise<void> {
     await this.swPush.unsubscribe().catch(() => undefined);
     this.registered = null;
     this.deviceId.set(null);
@@ -106,10 +136,45 @@ export class PushNotifications {
     }
   }
 
-  private async register(subscription: PushSubscription): Promise<void> {
-    if (this.registered === subscription.endpoint) return;
+  /** Registers the subscription with the API; calls for the same one share the request. */
+  private register(subscription: PushSubscription): Promise<void> {
+    if (this.registered === subscription.endpoint) return Promise.resolve();
+    if (this.inflight?.endpoint === subscription.endpoint) return this.inflight.done;
+    const done = this.registerNow(subscription).finally(() => {
+      if (this.inflight?.done === done) this.inflight = null;
+    });
+    this.inflight = { endpoint: subscription.endpoint, done };
+    return done;
+  }
+
+  private async registerNow(subscription: PushSubscription): Promise<void> {
+    const publicKey = await this.publicKey().catch(() => null);
+    if (publicKey && !madeWithKey(subscription, publicKey)) {
+      await this.dropOutdated(subscription);
+      if (currentPermission() === 'granted') {
+        // The new subscription comes back through `swPush.subscription`, which registers it.
+        await this.swPush.requestSubscription({ serverPublicKey: publicKey });
+      }
+      return;
+    }
     const { id } = await this.api.subscribe(subscription.toJSON() as PushSubscriptionRequest);
     this.registered = subscription.endpoint;
     this.deviceId.set(id);
+  }
+
+  /** The API's VAPID public key, asked once per start. */
+  private publicKey(): Promise<string> {
+    this.serverKey ??= this.api.vapidPublicKey().catch((error: unknown) => {
+      this.serverKey = null;
+      throw error;
+    });
+    return this.serverKey;
+  }
+
+  /** Removes a subscription made with an old VAPID key, here and in the API. */
+  private async dropOutdated(subscription: PushSubscription): Promise<void> {
+    await this.api.unsubscribe(subscription.endpoint).catch(() => undefined);
+    await this.swPush.unsubscribe();
+    this.deviceId.set(null);
   }
 }
