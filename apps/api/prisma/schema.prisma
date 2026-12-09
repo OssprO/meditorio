@@ -58,16 +58,21 @@ model User {
 
 /// Refresh tokens rotate on every use; reusing a rotated one revokes its whole family.
 model RefreshToken {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// SHA-256 of the token; the token itself only lives in the browser's cookie.
-  tokenHash String    @unique @map("token_hash")
-  /// Every token rotated from one login shares it.
-  familyId  String    @map("family_id") @db.Uuid
-  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  tokenHash    String    @unique @map("token_hash")
+  /// Every token rotated from one login shares it, so the whole chain can be revoked.
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// When it was exchanged for its successor. Presenting it again after that is a reuse.
+  rotatedAt    DateTime? @map("rotated_at") @db.Timestamptz(3)
+  /// The token it was exchanged for, so a retry right after the rotation can be forgiven.
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  /// When its session ended: logout, or a detected reuse.
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([userId])
   @@index([familyId])

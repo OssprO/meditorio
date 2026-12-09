@@ -8,7 +8,7 @@
     "dev": "nest start --watch --preserveWatchOutput",
     "start:prod": "node dist/main.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --coverage",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:int": "vitest run --config vitest.config.int.ts",
