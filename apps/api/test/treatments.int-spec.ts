@@ -308,6 +308,23 @@ describe('treatments over HTTP', () => {
     expect(response.body).toMatchObject({ code: 'TREATMENT_NOT_ACTIVE' });
   });
 
+  it('deletes a treatment with its medications and doses, only for its owner', async () => {
+    const kept = await create();
+    const treatment = await create();
+    const bea = await signUp(app, 'bea@example.com');
+    await http().delete(`/api/treatments/${treatment.id}`).set(bea.auth).expect(404);
+    await http().delete('/api/treatments/not-a-uuid').set(auth).expect(400);
+
+    await http().delete(`/api/treatments/${treatment.id}`).set(auth).expect(204);
+    await http().get(`/api/treatments/${treatment.id}`).set(auth).expect(404);
+    await http().delete(`/api/treatments/${treatment.id}`).set(auth).expect(404);
+    const list = (await http().get('/api/treatments').set(auth).expect(200))
+      .body as TreatmentSummaryDto[];
+    expect(list.map((t) => t.id)).toEqual([kept.id]);
+    expect(await prisma.medication.count({ where: { treatmentId: treatment.id } })).toBe(0);
+    expect(await prisma.doseEvent.count()).toBe(77);
+  });
+
   it('does not notify the past doses of a treatment that started days ago', async () => {
     await create({
       diagnosisName: 'Antibiótico',

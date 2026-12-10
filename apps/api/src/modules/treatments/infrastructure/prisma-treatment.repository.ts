@@ -177,6 +177,14 @@ export class PrismaTreatmentRepository implements TreatmentRepository {
     });
   }
 
+  /** The cascades take its medications and doses; the user's own rows only. */
+  async delete(userId: string, id: string): Promise<boolean> {
+    const { count } = await this.prisma.treatment.deleteMany({
+      where: { id, patientUserId: userId },
+    });
+    return count > 0;
+  }
+
   /** `[status, count]` pairs of each medication's doses. */
   private async countsByMedication(
     medicationIds: string[],

@@ -1,6 +1,6 @@
 import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import type { MedicationDto, TreatmentDto } from '@meditorio/contracts';
 import { Api } from '../core/api/api';
 import { errorMessage } from '../core/api/errors';
@@ -73,18 +73,21 @@ import { describeSchedule, isActive, STATUS_CLASSES, STATUS_LABELS } from './des
         }
       </ul>
 
-      @if (active()) {
-        <div class="mt-6 grid gap-3">
+      <div class="mt-6 grid gap-3">
+        @if (active()) {
           <a class="btn-primary text-center" [routerLink]="['/treatments', t.id, 'edit']">
             Editar tratamiento
           </a>
-          <button class="btn-danger" type="button" (click)="confirming.set(true)">
+          <button class="btn-danger" type="button" (click)="confirming.set('cancel')">
             Cancelar tratamiento
           </button>
-        </div>
-      }
+        }
+        <button class="btn-ghost" type="button" (click)="confirming.set('delete')">
+          Borrar tratamiento
+        </button>
+      </div>
 
-      @if (confirming()) {
+      @if (confirming() === 'cancel') {
         <div
           class="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/50 p-4 sm:items-center"
         >
@@ -107,7 +110,39 @@ import { describeSchedule, isActive, STATUS_CLASSES, STATUS_LABELS } from './des
               >
                 Sí, cancelar
               </button>
-              <button class="btn-secondary" type="button" (click)="confirming.set(false)">
+              <button class="btn-secondary" type="button" (click)="confirming.set(null)">
+                No, mantenerlo
+              </button>
+            </div>
+          </section>
+        </div>
+      }
+
+      @if (confirming() === 'delete') {
+        <div
+          class="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/50 p-4 sm:items-center"
+        >
+          <section
+            class="w-full max-w-md space-y-4 rounded-3xl bg-white p-6 shadow-xl"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-title"
+          >
+            <h2 id="delete-title" class="text-xl font-bold">¿Borrar «{{ t.diagnosisName }}»?</h2>
+            <p class="text-slate-700">
+              Se borra con sus medicamentos y todas sus tomas, también las que ya registraste. No se
+              puede deshacer.
+            </p>
+            <div class="grid gap-3">
+              <button
+                class="btn-danger"
+                type="button"
+                [disabled]="deleting()"
+                (click)="remove(t.id)"
+              >
+                Sí, borrar
+              </button>
+              <button class="btn-secondary" type="button" (click)="confirming.set(null)">
                 No, mantenerlo
               </button>
             </div>
@@ -125,13 +160,16 @@ export class TreatmentDetail {
   private readonly api = inject(Api);
   private readonly session = inject(Session);
   private readonly notices = inject(Notices);
+  private readonly router = inject(Router);
 
   /** The route's `:id`. */
   readonly id = input.required<string>();
 
   protected readonly treatment = httpResource<TreatmentDto>(() => `/api/treatments/${this.id()}`);
-  protected readonly confirming = signal(false);
+  /** Which confirmation is open. */
+  protected readonly confirming = signal<'cancel' | 'delete' | null>(null);
   protected readonly cancelling = signal(false);
+  protected readonly deleting = signal(false);
   protected readonly active = computed(
     () => this.treatment.hasValue() && isActive(this.treatment.value().status),
   );
@@ -169,7 +207,21 @@ export class TreatmentDetail {
       this.treatment.reload();
     } finally {
       this.cancelling.set(false);
-      this.confirming.set(false);
+      this.confirming.set(null);
+    }
+  }
+
+  protected async remove(id: string): Promise<void> {
+    this.deleting.set(true);
+    try {
+      await this.api.deleteTreatment(id);
+      this.notices.info('Tratamiento borrado.');
+      await this.router.navigateByUrl('/treatments');
+    } catch (error) {
+      this.notices.error(errorMessage(error));
+      this.deleting.set(false);
+      this.confirming.set(null);
+      this.treatment.reload();
     }
   }
 }

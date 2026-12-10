@@ -34,7 +34,7 @@ La vista previa del asistente y lo que guarda la API (detalle «11 ene 2027 – 
 3. Toca **Probar notificación** y espera el aviso.
 4. Toca **Programar una toma de prueba en 2 minutos**, cierra la app (también desde Recientes) y bloquea el teléfono: el aviso debe llegar con la app cerrada. Esta misma prueba sirve para el punto 3.
 
-- [ ] Resultado: …
+- [x] 2026-12-09, v1.2.0 en producción: la app se instaló, los avisos se activaron (Permitir) y llegaron las dos pruebas, la inmediata y la toma en 2 minutos con la app cerrada.
 
 ## 3. Push en el minuto exacto de la toma (retraso real)
 
@@ -49,11 +49,15 @@ docker compose logs --since 10m api | grep 'Dose notification sent'
 
 El retraso total es la hora a la que vibró menos la hora programada. Si `delayMs` es bajo y el total es alto, el retraso lo pone Android (Doze o ahorro de batería), no el servidor.
 
-| Intento | Programada | Vibró | `delayMs` | Retraso total |
-| ------- | ---------- | ----- | --------- | ------------- |
-| 1       |            |       |           |               |
-| 2       |            |       |           |               |
-| 3       |            |       |           |               |
+| Intento | Programada | Vibró    | `delayMs` | Retraso total |
+| ------- | ---------- | -------- | --------- | ------------- |
+| 1       | 17:12      | 17:12:26 | 156       | 26 s          |
+| 2       |            |          |           |               |
+| 3       |            |          |           |               |
+
+2026-12-09: en el intento 1 el servidor tardó 156 ms y Android 26 s, con el teléfono bloqueado. Los recordatorios de las 17:15 salieron con `delayMs` de 166 y 295. Dos primeros avisos de las 17:05 muestran `delayMs` 300 000 y `devices: 0`, pero no son retraso: esas tomas eran de las 17:00, se guardaron a las 17:04:38 y el teléfono se suscribió hasta las 17:07:23.
+
+Con el teléfono bloqueado, Android a veces muestra el aviso hasta que se desbloquea. Es Doze, del sistema operativo, y se acepta.
 
 ## 4. Posponer 10 min: vuelve a avisar y las siguientes tomas no cambian
 
@@ -63,8 +67,8 @@ El retraso total es la hora a la que vibró menos la hora programada. Si `delayM
 2. Repite desde la app: en Hoy, **+10 min**.
 3. En el detalle del tratamiento, las tomas siguientes conservan su hora original.
 
-- [ ] Desde la notificación: …
-- [ ] Desde la app: …
+- [x] Desde la notificación, 2026-12-09: pospuesta a las 17:17 desde el aviso; volvió a avisar a las 17:27.
+- [x] Desde la app, 2026-12-09: **+10 min** en Hoy; volvió a avisar a los 10 minutos.
 
 ## 5. Tomada u Omitir: no vuelve a avisar y el progreso se actualiza
 
@@ -73,8 +77,8 @@ El retraso total es la hora a la que vibró menos la hora programada. Si `delayM
 1. Toca **Tomada** en un aviso. No llegan recordatorios a los 10, 20 ni 30 minutos, y en Tratamientos sube «N de M tomas».
 2. En otra toma, toca **Omitir** en Hoy: tampoco vuelve a avisar.
 
-- [ ] Tomada: …
-- [ ] Omitir: …
+- [x] Tomada, 2026-12-09: en el aviso de las 17:27; no volvió a avisar.
+- [x] Omitir, 2026-12-09: desde Hoy, en el aviso que volvió; no volvió a avisar.
 
 ## 6. `docker compose up -d --build` levanta todo
 
@@ -95,11 +99,13 @@ El retraso total es la hora a la que vibró menos la hora programada. Si `delayM
 - **Instalable:** Chrome no reporta errores de instalación ni de manifiesto (`Page.getInstallabilityErrors`). Lighthouse 13 ya no tiene la categoría PWA.
 - **Lighthouse 13.7, móvil, `/login`** (la única pantalla sin sesión):
 
-  | Categoría        | Puntos |
-  | ---------------- | ------ |
-  | Rendimiento      | 71–73  |
-  | Accesibilidad    | 100    |
-  | Buenas prácticas | 96     |
-  - Rendimiento: FCP y LCP de 0.8 s, CLS de 0 y TBT de 1.7–2.5 s. El TBT es casi todo la evaluación del bundle de Angular. En las tres corridas Lighthouse advirtió que el CPU de la computadora de prueba es más lento de lo que espera (índice 318–450; _«The tested device appears to have a slower CPU than Lighthouse expects»_). Encima de eso aplica 4× de lentitud, así que el TBT sale inflado. La medición que cuenta es la de producción: PageSpeed Insights sobre `https://meditorio.osspro.site/login`, o Lighthouse en Chrome desde el teléfono.
+  | Categoría        | Producción (PageSpeed, 2026-12-09) | Local (Docker) |
+  | ---------------- | ---------------------------------- | -------------- |
+  | Rendimiento      | **99**                             | 71–73          |
+  | Accesibilidad    | **100**                            | 100            |
+  | Buenas prácticas | **96**                             | 96             |
+  | SEO              | 66 (a propósito)                   | —              |
+  - **Producción** (PageSpeed Insights, Moto G Power emulado, 4G lenta): FCP 0.9 s, LCP 2.0 s, TBT 0 ms, CLS 0 y Speed Index 1.3 s. Lo único que sugiere con ahorro es HTTP/2: el virtual host del VPS sirve HTTP/1.1 (unos 300 ms estimados). Es opcional y está fuera del repositorio (`http2 on;` en el `server` de nginx del VPS).
+  - **Local:** el TBT salió en 1.7–2.5 s porque Lighthouse advirtió que el CPU de la computadora de prueba es más lento de lo que espera (índice 318–450) y encima aplica 4× de lentitud. La medición que cuenta es la de producción.
   - Buenas prácticas: solo marca el 401 de `/api/auth/refresh` en la consola cuando no hay sesión, que es lo esperado.
-  - SEO: sale bajo a propósito, por el `noindex` y el `robots.txt` que bloquea todo, porque son datos de salud.
+  - SEO: sale bajo a propósito, por el `noindex`, el `X-Robots-Tag` y el `robots.txt` que bloquea todo, porque son datos de salud.

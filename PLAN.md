@@ -152,7 +152,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Pruebas de la API:** unitarias de los casos de uso con dobles en memoria (100 %) e integración HTTP contra Postgres 18: cabeceras de la cookie, rotación, reutilización, dos refresh simultáneos con el mismo token, logout, perfil y límites de intentos.
 - **Cierra (lógica):** criterio 1.
 
-### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real ✅ (v1.1.0; falta la validación en el teléfono, `docs/acceptance.md`)
+### Hito 3 — Tratamientos, tomas, notificaciones y validación en el dominio real ✅ (v1.1.0; validado en el teléfono el 2026-12-09, `docs/acceptance.md`)
 
 - `ScheduleGeneratorService` (`ScheduleGenerator`): el motor con la zona del usuario, leída al crear o editar.
 - `TreatmentsModule`:
@@ -176,10 +176,10 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - Configuración: `ACTION_TOKEN_SECRET` obligatoria; el par VAPID es opcional en `env.ts` (sin él no se envían avisos), pero obligatorio en `infra/docker-compose.yml`. Claves VAPID mal formadas detienen la API al arrancar. Script `pnpm vapid:generate`.
 - **Push-lab en `apps/web`**: service worker de Angular (solo en build de producción), manifest, íconos generados (`tools/icons`), entrar o crear cuenta, «Activar avisos», «Probar notificación», «Programar una toma de prueba en 2 minutos» y el valor de `Notification.maxActions`.
 - Pruebas: unitarias de dominio y casos de uso (99 % de líneas) e integración contra Postgres 18: tratamientos (escenario de 5 medicamentos = 77 tomas), tomas y enlaces firmados, el claim con 4 llamadas concurrentes sobre 40 tomas sin duplicados, recordatorios, snooze, aviso atrasado, `MISSED` y `COMPLETED`, y suscripciones.
-- **Pendiente: despliegue real y validación en el teléfono** (`docs/DESPLIEGUE.md` §6, «Los avisos en el teléfono»): registrar `Notification.maxActions`, instalar la PWA, recibir el push con la app cerrada y probar «Tomada» y «Posponer» desde la notificación.
+- **Validado en el teléfono el 2026-12-09** (`docs/acceptance.md`, puntos 2 a 5): la PWA instalada recibe el push con la app cerrada, y «Tomada» y «Posponer» funcionan desde la notificación.
 - **Cierra:** criterios 2, 3 y 5 (backend); la parte backend del 4.
 
-### Hito 4 — Frontend PWA completo ✅ (v1.1.0; falta probarlo en el teléfono, `docs/acceptance.md`)
+### Hito 4 — Frontend PWA completo ✅ (v1.1.0; probado en el teléfono el 2026-12-09, `docs/acceptance.md`)
 
 **Hecho:**
 
@@ -243,7 +243,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
   - **Playwright E2E**: registro → crear tratamiento mixto → ver Hoy → tomar/posponer.
 - **Cierra:** criterio 4 completo; experiencia completa de los criterios 1 y 5.
 
-### Hito 5 — Producción, verificación en Android y checklist (rama `feat/hito-5`; falta la aceptación en el teléfono)
+### Hito 5 — Producción, verificación en Android y checklist ✅ (v1.2.0 y v1.3.0; aceptación en el teléfono el 2026-12-09, `docs/acceptance.md`)
 
 **Plan original:**
 
@@ -279,6 +279,7 @@ Cada hito termina con CI en verde (formato, lint, tipos, pruebas y build) y una 
 - **Borrar la cuenta:**
   - `DELETE /api/users/me` pide la contraseña (403 `WRONG_PASSWORD` si no coincide), tiene el mismo límite que el login y borra todo en cascada;
   - en Perfil, «Borrar mi cuenta» con confirmación.
+- **Borrar un tratamiento** (`DELETE /treatments/:id`), en cualquier estado, desde su detalle y con confirmación. Así se quitan los tratamientos de «Programar una toma de prueba» y los capturados por error.
 - **Log `Dose notification sent`** con `delayMs` por aviso, sin datos clínicos, para medir el retraso real (aceptación 3).
 - **E2E de aceptación 1:** 5 medicamentos mixtos, 85 tomas, fin el dom 24 ene 2027, 20:00. También E2E de privacidad y de borrado de cuenta.
 - **Comprobado en local:**
